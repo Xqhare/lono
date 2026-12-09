@@ -1,10 +1,5 @@
 # Lono
 
-TODO:
-
-- Consider ArgosCI integration
-- Consider needed dependencies in `Cargo.toml`
-
 An audio backend library based on miniaudio
 
 It follows my "All code written by me or part of rust's standard library and libc" philosophy.
@@ -13,12 +8,6 @@ You can learn more about that [here](https://blog.xqhare.net/posts/why_solve_pro
 ## Features
 
 - _**No dependencies**_: All code is written by me or part of std.
-
-## Environment
-
-Lono expects the environment to provide:
-
-- `ls` UNIX command
 
 ## Roadmap
 
