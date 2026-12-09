@@ -13,15 +13,15 @@ pub enum LonoError {
 impl std::error::Error for LonoError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            SSCCError::Io(err) => Some(err),
+            LonoError::Io(err) => Some(err),
             _ => None,
         }
     }
 }
 
 impl From<LonoError> for NemesisError {
-    fn from(err: SSCCError, source: &str) -> Self {
-        NemesisError::new(&format!("Lono Error raised in: '{}'", source), err)
+    fn from(err: LonoError) -> Self {
+        NemesisError::new("Lono Error raised.", err)
     }
 }
 
