@@ -18,7 +18,7 @@ int all_devices(ma_context* context, ma_device_id* device) {
 	// Loop over each device info and do something with it. Here we just print the name with their index. You may want
 	// to give the user the opportunity to choose which device they'd prefer.
 	for (ma_uint32 iDevice = 0; iDevice < playbackCount; iDevice += 1) {
-		printf("%d; Default: %b - %s\n", iDevice,pPlaybackInfos[iDevice].isDefault, pPlaybackInfos[iDevice].name);
+		printf("%d; Default: %u - %s\n", iDevice,pPlaybackInfos[iDevice].isDefault, pPlaybackInfos[iDevice].name);
 	}
 
 	int idx = 0;
@@ -27,13 +27,41 @@ int all_devices(ma_context* context, ma_device_id* device) {
 	*device = pPlaybackInfos[idx].id;
 	return 0;
 }
-// Plays a sound often and simultaniously with each other
-int play_spam(ma_engine* pEngine) {
+int play_stream(ma_engine* pEngine, ma_sound* stream_sound, ma_sound_group* stream_group) {
 	ma_result result;
-	ma_sound sound;
+
+	printf("Streaming one, with fade in!\n");
+	result = ma_sound_init_from_file(pEngine, "cancan_by_xqhare.mp3", MA_SOUND_FLAG_STREAM, stream_group, NULL, stream_sound);
+	if (result != MA_SUCCESS) {
+		return result;
+	}
+	if (ma_sound_start(stream_sound) != MA_SUCCESS ) {
+		return 1;
+	}
+	return 0;
+}
+// Example fn / unused code
+int play_stream_simple_fade(ma_engine* pEngine, ma_sound* stream_sound) {
+	ma_result result;
+
+	printf("Streaming one, with simple fade in!\n");
+	result = ma_sound_init_from_file(pEngine, "cancan_by_xqhare.mp3", MA_SOUND_FLAG_STREAM, NULL, NULL, stream_sound);
+	if (result != MA_SUCCESS) {
+		return result;
+	}
+	ma_sound_set_fade_in_milliseconds(stream_sound, 0.0, 1.0, 5*1000);
+	if (ma_sound_start(stream_sound) != MA_SUCCESS ) {
+		return 1;
+	}
+	return 0;
+}
+// Plays a sound often and simultaniously with each other
+int play_spam(ma_engine* pEngine, ma_sound_group* sfx_group) {
+	ma_result result;
+	ma_sound* sound = malloc(sizeof(ma_sound));
 
 	printf("Playing many!\n");
-	result = ma_sound_init_from_file(pEngine, "QuayMotionClip.mp3", MA_SOUND_FLAG_DECODE, NULL, NULL, &sound);
+	result = ma_sound_init_from_file(pEngine, "QuayMotionClip.mp3", MA_SOUND_FLAG_DECODE, sfx_group, NULL, sound);
 	if (result != MA_SUCCESS) {
 		return result;
 	}
@@ -41,7 +69,9 @@ int play_spam(ma_engine* pEngine) {
 	ma_sound sounds[5]; 
 
 	for (int count = 0; count < 5; count++) {
-		ma_sound_init_copy(pEngine, &sound, 0, NULL, &sounds[count]);
+		if (ma_sound_init_copy(pEngine, sound, 0, sfx_group, &sounds[count]) != MA_SUCCESS) {
+			return 1;
+		}
 		ma_sound_start(&sounds[count]);
 		printf("Played sound: %d\n", count);
 		sleep(1);
@@ -53,8 +83,53 @@ int play_spam(ma_engine* pEngine) {
 	for (int count = 0; count < 5; count++) {
 		ma_sound_uninit(&sounds[count]);
 	}
-	ma_sound_uninit(&sound);
+	ma_sound_uninit(sound);
+	free(sound);
 
+	return 0;
+}
+int play_n(ma_engine* pEngine, int play_amount, ma_sound_group* sfx_group) {
+	ma_result result;
+	ma_sound* sound = malloc(sizeof(ma_sound));
+
+	printf("Playing n times!\n");
+	result = ma_sound_init_from_file(pEngine, "QuayMotionClip.mp3", MA_SOUND_FLAG_DECODE, sfx_group, NULL, sound);
+	if (result != MA_SUCCESS) {
+		return result;
+	}
+
+	if (ma_sound_is_playing(sound) != 1) {
+		printf("1 play!\n");
+		ma_sound_start(sound);
+	}
+	int n = 0;
+	while (n < play_amount - 1) {
+		if (ma_sound_at_end(sound)) {
+			printf("%i play!\n", n + 2);
+			if (ma_sound_seek_to_pcm_frame(sound, 0) != MA_SUCCESS ){
+				return 1;
+			}
+			ma_sound_start(sound);
+			n++;
+		} else {
+			printf("Still playing %i; sleep\n", n + 1);
+			sleep(1);
+		}
+	}
+
+
+	printf("Looping!\n");
+
+	ma_sound_set_looping(sound, MA_TRUE);
+	ma_sound_start(sound);
+	sleep(8);
+	if (ma_sound_is_playing(sound) == MA_TRUE) {
+		printf("Still looping!\n");
+		ma_sound_stop(sound);
+	}
+
+	ma_sound_uninit(sound);
+	free(sound);
 	return 0;
 }
 // Play any sound once
@@ -80,51 +155,101 @@ int play_once(ma_engine* pEngine) {
 	return 0;
 }
 
-// What I already can do:
+void drop(ma_context* context, ma_engine* pEngine, ma_sound* stream_sound, ma_sound_group* stream_group, ma_sound_group* sfx_group) {
+
+	printf("Dropping the load!\n");
+	ma_sound_uninit(stream_sound);
+	free(stream_sound);
+	ma_sound_group_uninit(sfx_group);
+	free(sfx_group);
+	ma_sound_group_uninit(stream_group);
+	free(stream_group);
+	ma_engine_uninit(pEngine);
+	free(pEngine);
+	ma_context_uninit(context);
+	free(context);
+}
+
+// What I can do:
 //
 // - Init & drop the miniaudio data
 // - Load a sound
 // - play a sound
+// - Streaming of long files
 // - Choose a device (And get info to determine which is which)
-//
-// Left to demonstate:
-//
+// - Fade in & out for single files
 // - Volume control
 // - Multiple channels (music / sfx)
-// - Streaming of long files
+// - Fade in & out for groups
+// - Master Volume
+// - Reusing sounds
+//
+// Left to demonstate:
 //
 // - How to organise all of it for rust integration
 int main() {
 	printf("Hello, miniaudio!\n");
 	ma_result result;
 
-	ma_context context;
-	if (ma_context_init(NULL, 0, NULL, &context) != MA_SUCCESS) {
+	ma_context* context = malloc(sizeof(ma_context));
+	if (ma_context_init(NULL, 0, NULL, context) != MA_SUCCESS) {
 		printf("error 1!\n");
 		return 1;
 	}
-	ma_engine* pEngine = malloc(sizeof(*pEngine));
 	ma_device_id device;
-	if (all_devices(&context, &device) != 0) {
+	if (all_devices(context, &device) != 0) {
 		return 1;
 	}
 
 	ma_engine_config engineConfig;
 	engineConfig = ma_engine_config_init();
 	engineConfig.pPlaybackDeviceID = &device;
-	engineConfig.pContext = &context;
+	engineConfig.pContext = context;
+
+	ma_engine* pEngine = malloc(sizeof(ma_engine));
 	result = ma_engine_init(&engineConfig, pEngine);
 	if (result != MA_SUCCESS) {
 		return result;
 	}
 
-	play_once(pEngine);
-	play_spam(pEngine);
+	ma_engine_set_volume(pEngine, 0.5);
 
-	printf("Dropping the load!\n");
-	ma_engine_uninit(pEngine);
-	ma_context_uninit(&context);
-	free(pEngine);
+	ma_sound* stream_sound = malloc(sizeof(ma_sound));
+	ma_sound_group* stream_group = malloc(sizeof(ma_sound_group));
+	if (ma_sound_group_init(pEngine, 0, NULL, stream_group) != MA_SUCCESS) {
+		return 1;
+	}
+	ma_sound_group_set_fade_in_milliseconds(stream_group, 0, 1, 5*1000);
+	ma_sound_group_set_volume(stream_group, 0.33);
+	ma_sound_group* sfx_group = malloc(sizeof(ma_sound_group));
+	if (ma_sound_group_init(pEngine, 0, NULL, sfx_group) != MA_SUCCESS) {
+		return 1;
+	}
+	ma_sound_group_set_volume(sfx_group, 1.0);
+
+
+	if (play_stream(pEngine, stream_sound, stream_group) != 0 ) {
+		return 1;
+	}
+	ma_engine_set_volume(pEngine, 1);
+	if (play_once(pEngine) != 0 ) {
+		return 1;
+	}
+	if (play_spam(pEngine, sfx_group) != 0 ) {
+		return 1;
+	}
+
+	// Let the stream play a bit longer
+	sleep(4);
+	ma_sound_group_set_volume(stream_group, 0.5);
+
+	if (play_n(pEngine, 4, sfx_group) != 0 ) {
+		return 1;
+	}
+	ma_sound_group_set_volume(stream_group, 1.0);
+	sleep(4);
+
+	drop(context, pEngine, stream_sound, stream_group, sfx_group);
 
 	printf("Goodbye, miniaudio!\n");
 	return 0;
