@@ -36,7 +36,7 @@ int all_devices(ma_context* context, ma_device_id* device) {
 	// Loop over each device info and do something with it. Here we just print the name with their index. You may want
 	// to give the user the opportunity to choose which device they'd prefer.
 	for (ma_uint32 iDevice = 0; iDevice < playbackCount; iDevice += 1) {
-		printf("%d; Default: %u - %s\n", iDevice,pPlaybackInfos[iDevice].isDefault, pPlaybackInfos[iDevice].name);
+		printf("%u; Default: %u - %s\n", iDevice,pPlaybackInfos[iDevice].isDefault, pPlaybackInfos[iDevice].name);
 	}
 
 	int idx = 0;
