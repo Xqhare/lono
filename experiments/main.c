@@ -4,6 +4,20 @@
 
 #include "miniaudio.h"
 
+void drop(ma_context* context, ma_engine* pEngine, ma_sound* stream_sound, ma_sound_group* stream_group, ma_sound_group* sfx_group) {
+
+	printf("Dropping the load!\n");
+	ma_sound_uninit(stream_sound);
+	free(stream_sound);
+	ma_sound_group_uninit(sfx_group);
+	free(sfx_group);
+	ma_sound_group_uninit(stream_group);
+	free(stream_group);
+	ma_engine_uninit(pEngine);
+	free(pEngine);
+	ma_context_uninit(context);
+	free(context);
+}
 int all_devices(ma_context* context, ma_device_id* device) {
 
 	ma_device_info* pPlaybackInfos;
@@ -13,6 +27,10 @@ int all_devices(ma_context* context, ma_device_id* device) {
 	if (ma_context_get_devices(context, &pPlaybackInfos, &playbackCount, &pCaptureInfos, &captureCount) != MA_SUCCESS) {
 		printf("error 2!\n");
 		return 2;
+	}
+
+	if (playbackCount == 0) {
+		return 1;
 	}
 
 	// Loop over each device info and do something with it. Here we just print the name with their index. You may want
@@ -57,21 +75,28 @@ int play_stream_simple_fade(ma_engine* pEngine, ma_sound* stream_sound) {
 }
 // Plays a sound often and simultaniously with each other
 int play_spam(ma_engine* pEngine, ma_sound_group* sfx_group) {
-	ma_result result;
+	int result = 0;
 	ma_sound* sound = malloc(sizeof(ma_sound));
-
-	printf("Playing many!\n");
-	result = ma_sound_init_from_file(pEngine, "QuayMotionClip.mp3", MA_SOUND_FLAG_DECODE, sfx_group, NULL, sound);
-	if (result != MA_SUCCESS) {
-		return result;
+	if (sound == NULL || ma_sound_init_from_file(pEngine, "QuayMotionClip.mp3", MA_SOUND_FLAG_DECODE, sfx_group, NULL, sound) != MA_SUCCESS) {
+		result = 1;
+		goto drop;
 	}
 
-	ma_sound sounds[5]; 
+	printf("Playing many!\n");
 
-	for (int count = 0; count < 5; count++) {
+	int sounds_amount = 5;
+	ma_sound* sounds = calloc(sounds_amount, sizeof(ma_sound));
+	if (sounds == NULL) {
+		result = 1;
+		goto drop;
+	}
+	int inits = 0;
+	for (int count = 0; count < sounds_amount; count++) {
 		if (ma_sound_init_copy(pEngine, sound, 0, sfx_group, &sounds[count]) != MA_SUCCESS) {
-			return 1;
+			result = 1;
+			goto drop;
 		}
+		inits++;
 		ma_sound_start(&sounds[count]);
 		printf("Played sound: %d\n", count);
 		sleep(1);
@@ -80,22 +105,29 @@ int play_spam(ma_engine* pEngine, ma_sound_group* sfx_group) {
 	// Wait long enough for the final clip to finish before cleaning up
 	sleep(2);
 
-	for (int count = 0; count < 5; count++) {
+drop:
+	for (int count = 0; count < inits; count++) {
 		ma_sound_uninit(&sounds[count]);
 	}
+	free(sounds);
 	ma_sound_uninit(sound);
 	free(sound);
 
-	return 0;
+	return result;
 }
-int play_n(ma_engine* pEngine, int play_amount, ma_sound_group* sfx_group) {
-	ma_result result;
+int play_n(ma_engine* pEngine, ma_sound_group* sfx_group, int play_amount) {
+	int result = 0;
 	ma_sound* sound = malloc(sizeof(ma_sound));
+	if (sound == NULL) {
+		result = 1;
+		goto drop;
+	}
 
 	printf("Playing n times!\n");
-	result = ma_sound_init_from_file(pEngine, "QuayMotionClip.mp3", MA_SOUND_FLAG_DECODE, sfx_group, NULL, sound);
-	if (result != MA_SUCCESS) {
-		return result;
+	if ( ma_sound_init_from_file(pEngine, "QuayMotionClip.mp3", MA_SOUND_FLAG_DECODE, sfx_group, NULL, sound)!= MA_SUCCESS)
+	{
+		result = 1;
+		goto drop;
 	}
 
 	if (ma_sound_is_playing(sound) != 1) {
@@ -104,10 +136,11 @@ int play_n(ma_engine* pEngine, int play_amount, ma_sound_group* sfx_group) {
 	}
 	int n = 0;
 	while (n < play_amount - 1) {
-		if (ma_sound_at_end(sound)) {
+		if (ma_sound_at_end(sound) == MA_TRUE) {
 			printf("%i play!\n", n + 2);
 			if (ma_sound_seek_to_pcm_frame(sound, 0) != MA_SUCCESS ){
-				return 1;
+				result = 1;
+				goto drop;
 			}
 			ma_sound_start(sound);
 			n++;
@@ -128,9 +161,10 @@ int play_n(ma_engine* pEngine, int play_amount, ma_sound_group* sfx_group) {
 		ma_sound_stop(sound);
 	}
 
+drop:
 	ma_sound_uninit(sound);
 	free(sound);
-	return 0;
+	return result;
 }
 // Play any sound once
 int play_once(ma_engine* pEngine) {
@@ -139,7 +173,7 @@ int play_once(ma_engine* pEngine) {
 	printf("Playing once!\n");
 	result = ma_engine_play_sound(pEngine, "QuayMotionClip.mp3",  NULL);
 	if (result != MA_SUCCESS) {
-		return result;
+		return 1;
 	}
 
 
@@ -155,20 +189,6 @@ int play_once(ma_engine* pEngine) {
 	return 0;
 }
 
-void drop(ma_context* context, ma_engine* pEngine, ma_sound* stream_sound, ma_sound_group* stream_group, ma_sound_group* sfx_group) {
-
-	printf("Dropping the load!\n");
-	ma_sound_uninit(stream_sound);
-	free(stream_sound);
-	ma_sound_group_uninit(sfx_group);
-	free(sfx_group);
-	ma_sound_group_uninit(stream_group);
-	free(stream_group);
-	ma_engine_uninit(pEngine);
-	free(pEngine);
-	ma_context_uninit(context);
-	free(context);
-}
 
 // What I can do:
 //
@@ -192,6 +212,9 @@ int main() {
 	ma_result result;
 
 	ma_context* context = malloc(sizeof(ma_context));
+	if (context == NULL) {
+		return 1;
+	}
 	if (ma_context_init(NULL, 0, NULL, context) != MA_SUCCESS) {
 		printf("error 1!\n");
 		return 1;
@@ -207,6 +230,9 @@ int main() {
 	engineConfig.pContext = context;
 
 	ma_engine* pEngine = malloc(sizeof(ma_engine));
+	if (pEngine == NULL) {
+		return 1;
+	}
 	result = ma_engine_init(&engineConfig, pEngine);
 	if (result != MA_SUCCESS) {
 		return result;
@@ -215,13 +241,22 @@ int main() {
 	ma_engine_set_volume(pEngine, 0.5);
 
 	ma_sound* stream_sound = malloc(sizeof(ma_sound));
+	if (stream_sound == NULL) {
+		return 1;
+	}
 	ma_sound_group* stream_group = malloc(sizeof(ma_sound_group));
+	if (stream_group == NULL) {
+		return 1;
+	}
 	if (ma_sound_group_init(pEngine, 0, NULL, stream_group) != MA_SUCCESS) {
 		return 1;
 	}
 	ma_sound_group_set_fade_in_milliseconds(stream_group, 0, 1, 5*1000);
 	ma_sound_group_set_volume(stream_group, 0.33);
 	ma_sound_group* sfx_group = malloc(sizeof(ma_sound_group));
+	if (sfx_group == NULL) {
+		return 1;
+	}
 	if (ma_sound_group_init(pEngine, 0, NULL, sfx_group) != MA_SUCCESS) {
 		return 1;
 	}
@@ -243,7 +278,7 @@ int main() {
 	sleep(4);
 	ma_sound_group_set_volume(stream_group, 0.5);
 
-	if (play_n(pEngine, 4, sfx_group) != 0 ) {
+	if (play_n(pEngine, sfx_group, 4) != 0 ) {
 		return 1;
 	}
 	ma_sound_group_set_volume(stream_group, 1.0);
