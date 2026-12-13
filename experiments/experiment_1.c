@@ -74,69 +74,79 @@ int play_stream_simple_fade(ma_engine* pEngine, ma_sound* stream_sound) {
 	return 0;
 }
 // Plays a sound often and simultaniously with each other
-int play_spam(ma_engine* pEngine, ma_sound_group* sfx_group) {
-	int result = 0;
-	ma_sound* sound = malloc(sizeof(ma_sound));
-	if (sound == NULL || ma_sound_init_from_file(pEngine, "QuayMotionClip.mp3", MA_SOUND_FLAG_DECODE, sfx_group, NULL, sound) != MA_SUCCESS) {
-		result = 1;
-		goto drop;
+static ma_result play_spam(ma_engine *engine, ma_sound_group *sfx_group) {
+	ma_result result = MA_SUCCESS;
+	ma_sound base_sound;
+	ma_bool32 base_initialized = MA_FALSE;
+
+	const size_t sounds_amount = 5;
+	ma_sound *sounds = NULL;
+	size_t inits = 0;
+
+	result = ma_sound_init_from_file(engine, "QuayMotionClip.mp3", MA_SOUND_FLAG_DECODE, sfx_group, NULL, &base_sound);
+	if (result != MA_SUCCESS) {
+		goto cleanup;
+	}
+	base_initialized = MA_TRUE;
+
+	sounds = calloc(sounds_amount, sizeof(*sounds));
+	if (sounds == NULL) {
+		result = MA_OUT_OF_MEMORY;
+		goto cleanup;
 	}
 
 	printf("Playing many!\n");
-
-	int sounds_amount = 5;
-	ma_sound* sounds = calloc(sounds_amount, sizeof(ma_sound));
-	if (sounds == NULL) {
-		result = 1;
-		goto drop;
-	}
-	int inits = 0;
-	for (int count = 0; count < sounds_amount; count++) {
-		if (ma_sound_init_copy(pEngine, sound, 0, sfx_group, &sounds[count]) != MA_SUCCESS) {
-			result = 1;
-			goto drop;
+	for (size_t i = 0; i < sounds_amount; i++) {
+		result = ma_sound_init_copy(engine, &base_sound, 0, sfx_group, &sounds[i]);
+		if (result != MA_SUCCESS) {
+			goto cleanup;
 		}
 		inits++;
-		ma_sound_start(&sounds[count]);
-		printf("Played sound: %d\n", count);
+		ma_sound_start(&sounds[i]);
+		printf("Played sound: %zu\n", i);
 		sleep(1);
 	}
 
-	// Wait long enough for the final clip to finish before cleaning up
 	sleep(2);
 
-drop:
-	for (int count = 0; count < inits; count++) {
-		ma_sound_uninit(&sounds[count]);
+cleanup:
+	for (size_t i = 0; i < inits; i++) {
+		ma_sound_uninit(&sounds[i]);
 	}
 	free(sounds);
-	ma_sound_uninit(sound);
-	free(sound);
+	if (base_initialized) {
+		ma_sound_uninit(&base_sound);
+	}
 
 	return result;
 }
 int play_n(ma_engine* pEngine, ma_sound_group* sfx_group, int play_amount) {
 	int result = 0;
-	ma_sound* sound = malloc(sizeof(ma_sound));
+	int sound_malloc = 0;
+	ma_sound* sound = malloc(sizeof(*sound));
 	if (sound == NULL) {
 		result = 1;
 		goto drop;
+	} else {
+		sound_malloc = 1;
 	}
 
 	printf("Playing n times!\n");
+	int master_sound_init = 0;
 	if ( ma_sound_init_from_file(pEngine, "QuayMotionClip.mp3", MA_SOUND_FLAG_DECODE, sfx_group, NULL, sound)!= MA_SUCCESS)
 	{
 		result = 1;
 		goto drop;
 	}
+	master_sound_init = 1;
 
-	if (ma_sound_is_playing(sound) != 1) {
+	if (!ma_sound_is_playing(sound)) {
 		printf("1 play!\n");
 		ma_sound_start(sound);
 	}
 	int n = 0;
 	while (n < play_amount - 1) {
-		if (ma_sound_at_end(sound) == MA_TRUE) {
+		if (ma_sound_at_end(sound)) {
 			printf("%i play!\n", n + 2);
 			if (ma_sound_seek_to_pcm_frame(sound, 0) != MA_SUCCESS ){
 				result = 1;
@@ -156,14 +166,18 @@ int play_n(ma_engine* pEngine, ma_sound_group* sfx_group, int play_amount) {
 	ma_sound_set_looping(sound, MA_TRUE);
 	ma_sound_start(sound);
 	sleep(8);
-	if (ma_sound_is_playing(sound) == MA_TRUE) {
+	if (ma_sound_is_playing(sound)) {
 		printf("Still looping!\n");
 		ma_sound_stop(sound);
 	}
 
 drop:
-	ma_sound_uninit(sound);
-	free(sound);
+	if (master_sound_init != 0) {
+		ma_sound_uninit(sound);
+	}
+	if (sound_malloc != 0) {
+		free(sound);
+	}
 	return result;
 }
 // Play any sound once
@@ -211,12 +225,12 @@ int main() {
 	printf("Hello, miniaudio!\n");
 	ma_result result;
 
-	ma_context* context = malloc(sizeof(ma_context));
+	ma_context* context = malloc(sizeof(*context));
 	if (context == NULL) {
 		return 1;
 	}
 	if (ma_context_init(NULL, 0, NULL, context) != MA_SUCCESS) {
-		printf("error 1!\n");
+		fprintf(stderr, "error 1!\n");
 		return 1;
 	}
 	ma_device_id device;
@@ -229,7 +243,7 @@ int main() {
 	engineConfig.pPlaybackDeviceID = &device;
 	engineConfig.pContext = context;
 
-	ma_engine* pEngine = malloc(sizeof(ma_engine));
+	ma_engine* pEngine = malloc(sizeof(*pEngine));
 	if (pEngine == NULL) {
 		return 1;
 	}
@@ -240,11 +254,11 @@ int main() {
 
 	ma_engine_set_volume(pEngine, 0.5);
 
-	ma_sound* stream_sound = malloc(sizeof(ma_sound));
+	ma_sound* stream_sound = malloc(sizeof(*stream_sound));
 	if (stream_sound == NULL) {
 		return 1;
 	}
-	ma_sound_group* stream_group = malloc(sizeof(ma_sound_group));
+	ma_sound_group* stream_group = malloc(sizeof(*stream_group));
 	if (stream_group == NULL) {
 		return 1;
 	}
@@ -253,7 +267,7 @@ int main() {
 	}
 	ma_sound_group_set_fade_in_milliseconds(stream_group, 0, 1, 5*1000);
 	ma_sound_group_set_volume(stream_group, 0.33);
-	ma_sound_group* sfx_group = malloc(sizeof(ma_sound_group));
+	ma_sound_group* sfx_group = malloc(sizeof(*sfx_group));
 	if (sfx_group == NULL) {
 		return 1;
 	}
@@ -270,7 +284,7 @@ int main() {
 	if (play_once(pEngine) != 0 ) {
 		return 1;
 	}
-	if (play_spam(pEngine, sfx_group) != 0 ) {
+	if (play_spam(pEngine, sfx_group) != MA_SUCCESS ) {
 		return 1;
 	}
 

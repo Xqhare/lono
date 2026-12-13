@@ -16,5 +16,8 @@ Cargo.lock
 
 /target
 
+# Symlinked but ey
 /experiments/miniaudio.*
+/experiments/main.c
+
 /experiments/main
