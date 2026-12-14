@@ -25,7 +25,7 @@ int all_devices(ma_context* context, ma_device_id* device) {
 	ma_device_info* pCaptureInfos;
 	ma_uint32 captureCount;
 	if (ma_context_get_devices(context, &pPlaybackInfos, &playbackCount, &pCaptureInfos, &captureCount) != MA_SUCCESS) {
-		printf("error 2!\n");
+		fprintf(stderr, "error 2!\n");
 		return 2;
 	}
 
