@@ -18,7 +18,7 @@ void drop(ma_context* context, ma_engine* pEngine, ma_sound* stream_sound, ma_so
 	ma_context_uninit(context);
 	free(context);
 }
-int all_devices(ma_context* context, ma_device_id* device) {
+int lono_devices_init(ma_context* context, ma_device_id* device) {
 
 	ma_device_info* pPlaybackInfos;
 	ma_uint32 playbackCount;
@@ -234,7 +234,7 @@ int main() {
 		return 1;
 	}
 	ma_device_id device;
-	if (all_devices(context, &device) != 0) {
+	if (lono_devices_init(context, &device) != 0) {
 		return 1;
 	}
 
