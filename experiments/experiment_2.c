@@ -45,6 +45,15 @@ void lonoc_drop(LonoC* lonoc) {
     free(lonoc);
 }
 
+void lono_set_master_volume(LonoC* lonoc, float volume) {
+    ma_engine_set_volume(lonoc->engine, volume);
+}
+
+float lono_get_master_volume(LonoC* lonoc) {
+    return ma_engine_get_volume(lonoc->engine);
+}
+
+// Internal init function; Use `all_devices` instead.
 int lono_devices_init(LonoC* lonoc) {
     int result = OK;
     ma_uint32 playbackCount;
@@ -72,6 +81,7 @@ drop:
     }
     return result;
 }
+// Get all devices on the system.
 int all_devices(LonoC* lonoc, Device **out_devices, int* out_devices_amount) {
     int result = OK;
     Device *all_devices;
