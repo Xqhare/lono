@@ -28,8 +28,8 @@ impl From<LonoError> for NemesisError {
 impl fmt::Display for LonoError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            LonoError::Generic(msg) => write!(f, "{}", msg),
-            LonoError::Io(err) => write!(f, "{}", err),
+            LonoError::Generic(msg) => write!(f, "{msg}"),
+            LonoError::Io(err) => write!(f, "{err}"),
         }
     }
 }
