@@ -190,7 +190,6 @@ int play_once(ma_engine* pEngine) {
 		return 1;
 	}
 
-
 	int count = 0;
 	// Runs just a tad longer than the clip is
 	int clip_length = 2;
@@ -202,7 +201,6 @@ int play_once(ma_engine* pEngine) {
 
 	return 0;
 }
-
 
 // What I can do:
 //
