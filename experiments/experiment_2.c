@@ -6,7 +6,7 @@
 
 #include "miniaudio.h"
 
-typedef enum {
+typedef enum LonoCResult {
     LONOC_OK = 0,
     LONOC_MALLOC_ERR = 1,
     LONOC_INIT_MINIAUDIO_ERR = 2,
@@ -16,27 +16,571 @@ typedef enum {
     LONOC_UNINITIALISED = 6,
     LONOC_DOUBLE_INITIALISATION = 7,
     LONOC_UNINITIALISED_OUT_PARAMETER = 8,
+    LONOC_UNINITIALISED_SOUND = 9,
+    LONOC_UNINITIALISED_GROUP = 10,
+    LONOC_MINIAUDIO_ERR = 11,
+    LONOC_SOUND_ALREADY_PLAYING = 12,
+    LONOC_SOUND_NOT_PLAYING = 13,
+    LONOC_UNINITIALISED_PARAM = 14,
 } LonoCResult ;
 
-typedef struct {
+typedef struct LonoCDevice {
     uint32_t device_id;
     int is_default;
     char name[MA_MAX_DEVICE_NAME_LENGTH + 1];
 } LonoCDevice;
 
-typedef struct {
+typedef struct LonoCDeviceCache {
     ma_device_info* infos;
     uint32_t count;
 } LonoCDeviceCache;
 
-typedef struct {
+typedef struct LonoC {
     LonoCDeviceCache device_cache;
     ma_context* context;
     ma_engine* engine;
-    ma_sound_group* stream_group;
-    ma_sound_group* sfx_group;
-    ma_sound* stream_sound;
 } LonoC;
+
+typedef struct LonoCGroup { ma_sound_group inner; } LonoCGroup;
+
+void lonoc_drop_group(LonoCGroup* group) {
+    if (group == NULL) return;
+    ma_sound_group_uninit(&group->inner); 
+    free(group);
+}
+
+LonoCResult lonoc_create_group(LonoC* lonoc, LonoCGroup** group) {
+    if (lonoc == NULL || lonoc->engine == NULL) {
+	return LONOC_UNINITIALISED;
+    }
+    if (group == NULL) {
+	return LONOC_UNINITIALISED_OUT_PARAMETER;
+    }
+
+    LonoCResult result = LONOC_OK;
+    bool group_init = false;
+
+    ma_sound_group* new_group = malloc(sizeof(*new_group));
+    if (new_group == NULL) {
+	result = LONOC_MALLOC_ERR;
+	goto drop;
+    }
+    if (ma_sound_group_init(lonoc->engine, 0, NULL, new_group) != MA_SUCCESS) {
+	result = LONOC_INIT_MINIAUDIO_ERR;
+	goto drop;
+    }
+    group_init = true;
+
+    LonoCGroup* out_group = calloc(1, sizeof(*out_group));
+    if (out_group == NULL) {
+	result = LONOC_MALLOC_ERR;
+	goto drop;
+    }
+    out_group->inner = *new_group;
+
+    if (result == LONOC_OK) {
+	*group = out_group;
+    }
+drop:
+    if (result != LONOC_OK) {
+	if (group_init) {
+	    ma_sound_group_uninit(new_group);
+	}
+	free(new_group);
+    }
+    return result;
+}
+
+LonoCResult lonoc_set_volume_of_group(LonoCGroup* group, float volume) {
+    if (group == NULL) {
+	return LONOC_UNINITIALISED_GROUP;
+    }
+    ma_sound_group_set_volume(&group->inner, volume);
+    return LONOC_OK;
+}
+
+LonoCResult lonoc_get_volume_of_group(const LonoCGroup* group, float* volume) {
+    if (group == NULL) {
+	return LONOC_UNINITIALISED_GROUP;
+    }
+    if (volume == NULL) {
+	return LONOC_UNINITIALISED_OUT_PARAMETER;
+    }
+    *volume = ma_sound_group_get_volume(&group->inner);
+    return LONOC_OK;
+}
+
+typedef struct LonoCSound { 
+    ma_sound inner;
+    bool needs_reset;
+    bool auto_reset;
+} LonoCSound;
+
+void lonoc_drop_sound(LonoCSound* sound) {
+    if (sound == NULL) return;
+    ma_sound_uninit(&sound->inner);
+    free(sound);
+}
+
+// `sound_group` may be `NULL` for no group
+LonoCResult lonoc_copy_sound(LonoC* lonoc, LonoCSound** out_sound, const LonoCSound* base_sound, LonoCGroup* sound_group, const bool pre_decode_sound) {
+    if (lonoc == NULL || lonoc->engine == NULL) {
+	return LONOC_UNINITIALISED;
+    }
+    if (out_sound == NULL) {
+	return LONOC_UNINITIALISED_OUT_PARAMETER;
+    }
+    if (base_sound == NULL) {
+	return LONOC_UNINITIALISED_SOUND;
+    }
+
+    LonoCResult result = LONOC_OK;
+    ma_sound_group* group = NULL;
+    if (sound_group != NULL) {
+	group = &sound_group->inner;
+    }
+    ma_uint32 flag = 0;
+    if (pre_decode_sound) {
+	flag = MA_SOUND_FLAG_DECODE;
+    }
+    int sound_init = false;
+
+    ma_sound* sound = malloc(sizeof(*sound));
+    if (sound == NULL) {
+	result = LONOC_MALLOC_ERR;
+	goto drop;
+    }
+    if (ma_sound_init_copy(lonoc->engine, &base_sound->inner, flag, group, sound) != MA_SUCCESS) {
+	result = LONOC_INIT_MINIAUDIO_ERR;
+	goto drop;
+    }
+    sound_init = true;
+
+    LonoCSound* new_sound = calloc(1, sizeof(*new_sound));
+    if (new_sound == NULL) {
+	result = LONOC_MALLOC_ERR;
+	goto drop;
+    }
+    new_sound->inner = *sound;
+    new_sound->needs_reset = false;
+    new_sound->auto_reset = true;
+    *out_sound = new_sound;
+
+drop:
+    if (result != LONOC_OK) {
+	if (sound_init) {
+	    ma_sound_uninit(sound);
+	}
+	free(sound);
+    }
+    return result;
+}
+
+// `sound_group` may be `NULL` for no group
+LonoCResult lonoc_create_sound(LonoC* lonoc, LonoCSound** sound, const char* file_path, const bool streamed, LonoCGroup* sound_group) {
+    if (sound == NULL) {
+	return LONOC_UNINITIALISED_OUT_PARAMETER;
+    }
+    if (lonoc == NULL || lonoc->engine == NULL) {
+	return LONOC_UNINITIALISED;
+    }
+    if (file_path == NULL) {
+	return LONOC_UNINITIALISED_PARAM;
+    }
+
+    LonoCResult result = LONOC_OK;
+    bool sound_init = false;
+    ma_uint32 flag = MA_SOUND_FLAG_DECODE;
+    if (streamed) {
+	flag = MA_SOUND_FLAG_STREAM;
+    }
+    ma_sound_group* group = NULL;
+    if (sound_group != NULL) {
+	group = &sound_group->inner;
+    }
+    ma_sound* new_sound = malloc(sizeof(*new_sound));
+    LonoCSound* out_sound = calloc(1, sizeof(*out_sound));
+    if (new_sound == NULL || out_sound == NULL) {
+	result = LONOC_MALLOC_ERR;
+	goto drop;
+    }
+
+    if (ma_sound_init_from_file(lonoc->engine, file_path, flag, group, NULL, new_sound) != MA_SUCCESS) {
+	result = LONOC_INIT_MINIAUDIO_ERR;
+	goto drop;
+    }
+    sound_init = true;
+
+    out_sound->inner = *new_sound;
+    out_sound->needs_reset = false;
+    out_sound->auto_reset = true;
+
+    if (result == LONOC_OK) {
+	*sound = out_sound;
+    }
+drop:
+    if (result != LONOC_OK) {
+	if (sound_init) {
+	    ma_sound_uninit(new_sound);
+	}
+	free(out_sound);
+	out_sound = NULL;
+	free(new_sound);
+    }
+    return result;
+}
+
+LonoCResult lonoc_is_automatically_reseting_sound(LonoCSound* sound, bool* is_automatic) {
+    if (sound == NULL) {
+	return LONOC_UNINITIALISED_SOUND;
+    }
+    *is_automatic = sound->auto_reset;
+    return LONOC_OK;
+}
+
+LonoCResult lonoc_automatic_reset_sound(LonoCSound* sound) {
+    if (sound == NULL) {
+	return LONOC_UNINITIALISED_SOUND;
+    }
+    if (sound->auto_reset) {
+	return LONOC_OK;
+    }
+    sound->auto_reset = true;
+    return LONOC_OK;
+}
+
+LonoCResult lonoc_manual_reset_sound(LonoCSound* sound) {
+    if (sound == NULL) {
+	return LONOC_UNINITIALISED_SOUND;
+    }
+    if (!sound->auto_reset) {
+	return LONOC_OK;
+    }
+    sound->auto_reset = false;
+    return LONOC_OK;
+}
+
+bool lonoc_is_sound_playing(const LonoCSound* sound) {
+    if (sound == NULL) {
+	return false;
+    }
+    if (ma_sound_is_playing(&sound->inner)) {
+	return true;
+    } else {
+	return false;
+    }
+}
+
+bool lonoc_is_sound_at_end(const LonoCSound* sound) {
+    if (sound == NULL) {
+	return false;
+    }
+    if (ma_sound_at_end(&sound->inner)) {
+	return true;
+    } else {
+	return false;
+    }
+}
+
+bool lonoc_is_sound_looping(const LonoCSound* sound) {
+    if (sound == NULL) {
+	return false;
+    }
+    if (ma_sound_is_looping(&sound->inner)) {
+	return true;
+    } else {
+	return false;
+    }
+}
+
+LonoCResult lonoc_set_volume_of_sound(LonoCSound* sound, float volume) {
+    if (sound == NULL) {
+	return LONOC_UNINITIALISED_SOUND;
+    }
+    ma_sound_set_volume(&sound->inner, volume);
+    return LONOC_OK;
+}
+
+
+// Will seek to start no matter if the sound is playing or not.
+LonoCResult lonoc_seek_to_start_of_sound(LonoCSound* sound) {
+    if (sound == NULL) {
+	return LONOC_UNINITIALISED_SOUND;
+    }
+
+    LonoCResult result = LONOC_OK;
+
+    if (ma_sound_seek_to_pcm_frame(&sound->inner, 0) != MA_SUCCESS) {
+	result = LONOC_MINIAUDIO_ERR;
+    }
+
+    return result;
+}
+
+LonoCResult lonoc_stop_sound(LonoCSound* sound) {
+    if (sound == NULL) {
+	return LONOC_UNINITIALISED_SOUND;
+    }
+
+    if (!lonoc_is_sound_playing(sound)) {
+	return LONOC_OK;
+    }
+
+    LonoCResult result = LONOC_OK;
+
+    if (ma_sound_stop(&sound->inner) != MA_SUCCESS) {
+	result = LONOC_MINIAUDIO_ERR;
+    }
+
+    sound->needs_reset = true;
+
+    return result;
+}
+LonoCResult lonoc_reset_sound(LonoCSound* sound) {
+    if (sound == NULL) {
+	return LONOC_UNINITIALISED_SOUND;
+    }
+
+    LonoCResult result = LONOC_OK;
+
+    if (lonoc_is_sound_playing(sound)) {
+	result = lonoc_stop_sound(sound);
+	if (result != LONOC_OK) {
+	    goto drop;
+	}
+    }
+    ma_sound_reset_stop_time_and_fade(&sound->inner);
+    ma_sound_reset_start_time(&sound->inner);
+
+    result = lonoc_seek_to_start_of_sound(sound);
+    if (result != LONOC_OK) {
+	goto drop;
+    }
+    result = lonoc_set_volume_of_sound(sound, 1.0);
+    sound->needs_reset = false;
+drop:
+    return result;
+}
+
+// Automatically resets the sound if needed (and automatic resets are turned on for the sound (default))
+LonoCResult lonoc_start_sound(LonoCSound* sound) {
+    if (sound == NULL) {
+	return LONOC_UNINITIALISED_SOUND;
+    }
+
+    if (lonoc_is_sound_playing(sound)) {
+	return LONOC_OK;
+    }
+
+    LonoCResult result = LONOC_OK;
+
+    if (sound->auto_reset && sound->needs_reset) {
+	result = lonoc_reset_sound(sound);
+	if (result != LONOC_OK) {
+	    goto drop;
+	}
+    }
+
+    if (ma_sound_start(&sound->inner) != MA_SUCCESS) {
+	result = LONOC_MINIAUDIO_ERR;
+	goto drop;
+    }
+    sound->needs_reset = true;
+
+drop:
+    return result;
+}
+
+LonoCResult lonoc_get_volume_of_sound(const LonoCSound* sound, float* volume) {
+    if (sound == NULL) {
+	return LONOC_UNINITIALISED_SOUND;
+    }
+    if (volume == NULL) {
+	return LONOC_UNINITIALISED_OUT_PARAMETER;
+    }
+    *volume = ma_sound_get_volume(&sound->inner);
+    return LONOC_OK;
+}
+
+LonoCResult lonoc_set_loop_sound(LonoCSound* sound, bool is_looping) {
+    if (sound == NULL) {
+	return LONOC_UNINITIALISED_SOUND;
+    }
+    if (is_looping == lonoc_is_sound_looping(sound)) {
+	return LONOC_OK;
+    }
+
+    ma_sound_set_looping(&sound->inner, is_looping);
+
+    return LONOC_OK;
+}
+
+LonoCResult lonoc_loop_sound(LonoCSound* sound) {
+    return lonoc_set_loop_sound(sound, true);
+}
+
+LonoCResult lonoc_unloop_sound(LonoCSound* sound) {
+    return lonoc_set_loop_sound(sound, false);
+}
+
+// Accurate to ~10ms
+LonoCResult lonoc_rest_playtime_of_sound(const LonoCSound* sound, float* playtime_seconds_left) {
+    if (sound == NULL) {
+	return LONOC_UNINITIALISED_SOUND;
+    }
+    if (playtime_seconds_left == NULL) {
+	return LONOC_UNINITIALISED_OUT_PARAMETER;
+    }
+    if (!lonoc_is_sound_playing(sound)) {
+	return LONOC_SOUND_NOT_PLAYING;
+    }
+    LonoCResult result = LONOC_OK;
+    float cursorInSeconds = 0.0f;
+    float lengthInSeconds = 0.0f;
+
+    if (ma_sound_get_cursor_in_seconds(&sound->inner, &cursorInSeconds) != MA_SUCCESS) {
+	result = LONOC_MINIAUDIO_ERR;
+	goto drop;
+    }
+    if (ma_sound_get_length_in_seconds(&sound->inner, &lengthInSeconds) != MA_SUCCESS) {
+	result = LONOC_MINIAUDIO_ERR;
+	goto drop;
+    }
+
+    if (result == LONOC_OK) {
+	*playtime_seconds_left = lengthInSeconds - cursorInSeconds;
+    }
+drop:
+    return result;
+}
+
+// Fades in a sound.
+// Does not start the sound.
+LonoCResult lonoc_fade_in_sound(LonoCSound* sound, float volume_start, float volume_end, ma_uint64 fade_length_in_milliseconds) {
+    if (sound == NULL) {
+	return LONOC_UNINITIALISED_SOUND;
+    }
+    ma_sound_set_fade_in_milliseconds(&sound->inner, volume_start, volume_end, fade_length_in_milliseconds);
+    return LONOC_OK;
+}
+
+// Plays normally, then fades out over the final N ms (of the currently playing sound)
+LonoCResult lonoc_fade_out_sound(LonoC* lonoc, LonoCSound* sound, uint64_t fade_length_milliseconds) {
+    if (lonoc == NULL || lonoc->engine == NULL) {
+	return LONOC_UNINITIALISED;
+    }
+    if (sound == NULL) {
+	return LONOC_UNINITIALISED_SOUND;
+    }
+
+    float rest_playtime = 0.0;
+    LonoCResult result = lonoc_rest_playtime_of_sound(sound, &rest_playtime);
+    if (result != LONOC_OK) {
+	goto drop;
+    }
+
+    if (rest_playtime < 0.0f) rest_playtime = 0.0f;
+
+    ma_uint64 now = ma_engine_get_time_in_milliseconds(lonoc->engine);
+    ma_sound_set_stop_time_with_fade_in_milliseconds(&sound->inner, now + (rest_playtime * 1000), fade_length_milliseconds);
+
+    sound->needs_reset = true;
+drop:
+    return result;
+}
+
+// Fades out a sound and stops it immediately
+LonoCResult lonoc_fade_out_and_stop_sound(LonoCSound* sound, uint64_t fade_length_in_milliseconds) {
+    if (sound == NULL) {
+	return LONOC_UNINITIALISED_SOUND;
+    }
+    if (ma_sound_stop_with_fade_in_milliseconds(&sound->inner, fade_length_in_milliseconds) != MA_SUCCESS) {
+	return LONOC_MINIAUDIO_ERR;
+    } 
+    sound->needs_reset = true;
+    return LONOC_OK;
+}
+
+// Automatically resets the next_sound if needed (and automatic resets are turned on for the sound (default))
+LonoCResult lonoc_crossfade_sound(LonoC* lonoc, LonoCSound* current_sound, LonoCSound* next_sound, ma_uint64 crossfade_duration_in_millisecond) {
+    if (lonoc == NULL || lonoc->engine == NULL) {
+	return LONOC_UNINITIALISED;
+    }
+    if (current_sound == NULL || next_sound == NULL) {
+	return LONOC_UNINITIALISED_SOUND;
+    }
+
+    if (ma_sound_stop_with_fade_in_milliseconds(&current_sound->inner, crossfade_duration_in_millisecond) != MA_SUCCESS) {
+	return LONOC_MINIAUDIO_ERR;
+    }
+
+    if (next_sound->auto_reset && next_sound->needs_reset) {
+
+	LonoCResult result = lonoc_reset_sound(next_sound);
+	if (result != LONOC_OK) {
+	    return result;
+	}
+    }
+
+    ma_sound_set_fade_in_milliseconds(&next_sound->inner, 0.0f, 1.0f, crossfade_duration_in_millisecond);
+
+    if (ma_sound_start(&next_sound->inner) != MA_SUCCESS) {
+	return LONOC_MINIAUDIO_ERR;
+    }
+    current_sound->needs_reset = true;
+    next_sound->needs_reset = true;
+
+    return LONOC_OK;
+}
+
+// Automatically resets the sound if needed (and automatic resets are turned on for the sound (default))
+LonoCResult lonoc_start_in_milliseconds_sound(LonoC* lonoc, LonoCSound* sound, uint64_t milliseconds_until_start) {
+    if (lonoc == NULL || lonoc->engine == NULL) {
+	return LONOC_UNINITIALISED;
+    }
+    if (sound == NULL) {
+	return LONOC_UNINITIALISED_SOUND;
+    }
+
+    if (lonoc_is_sound_playing(sound)) {
+	return LONOC_SOUND_ALREADY_PLAYING;
+    }
+
+    ma_uint64 now = ma_engine_get_time_in_milliseconds(lonoc->engine);
+
+    if (sound->auto_reset && sound->needs_reset) {
+
+	LonoCResult result = lonoc_reset_sound(sound);
+	if (result != LONOC_OK) {
+	    return result;
+	}
+    }
+
+    ma_sound_set_start_time_in_milliseconds(&sound->inner, now + milliseconds_until_start);
+    sound->needs_reset = true;
+    return LONOC_OK;
+}
+
+LonoCResult lonoc_stop_in_milliseconds_sound(LonoC* lonoc, LonoCSound* sound, uint64_t milliseconds_until_stop) {
+    if (lonoc == NULL || lonoc->engine == NULL) {
+	return LONOC_UNINITIALISED;
+    }
+    if (sound == NULL) {
+	return LONOC_UNINITIALISED_SOUND;
+    }
+
+    if (!lonoc_is_sound_playing(sound)) {
+	return LONOC_SOUND_NOT_PLAYING;
+    }
+
+    ma_uint64 now = ma_engine_get_time_in_milliseconds(lonoc->engine);
+    ma_sound_set_stop_time_in_milliseconds(&sound->inner, now + milliseconds_until_stop);
+    sound->needs_reset = true;
+    if ( ma_sound_start(&sound->inner) != MA_SUCCESS) {
+	return LONOC_MINIAUDIO_ERR;
+    }
+    return LONOC_OK;
+}
 
 // Uninitialise and free all memory held by `LonoC`
 //
@@ -45,9 +589,6 @@ typedef struct {
 // - `lonoc`: ptr to the lonoc instance
 void lonoc_drop(LonoC* lonoc) {
     if (lonoc == NULL) return;
-    if (lonoc->stream_sound) { ma_sound_uninit(lonoc->stream_sound);       free(lonoc->stream_sound); }
-    if (lonoc->sfx_group)    { ma_sound_group_uninit(lonoc->sfx_group);    free(lonoc->sfx_group);    }
-    if (lonoc->stream_group) { ma_sound_group_uninit(lonoc->stream_group); free(lonoc->stream_group); }
     if (lonoc->engine)       { ma_engine_uninit(lonoc->engine);            free(lonoc->engine);       }
     if (lonoc->context)      { ma_context_uninit(lonoc->context);          free(lonoc->context);      }
     free(lonoc);
