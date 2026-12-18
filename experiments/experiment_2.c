@@ -1201,7 +1201,6 @@ int main(void) {
 
     LonoCResult result = lonoc_sys_default_init(&lonoc);
     if ( result != LONOC_OK) {
-	fprintf(stderr, "Something went terribly wrong! Code: %i\n", result);
 	goto drop;
     }
 
