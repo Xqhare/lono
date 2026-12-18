@@ -6,6 +6,11 @@
 
 #include "miniaudio.h"
 
+#define LONOC_MAX_DEVICE_NAME_LEN   MA_MAX_DEVICE_NAME_LENGTH + 1
+
+_Static_assert(LONOC_MAX_DEVICE_NAME_LEN == MA_MAX_DEVICE_NAME_LENGTH + 1,
+               "LONOC_MAX_DEVICE_NAME_LEN must match miniaudio!");
+
 typedef enum LonoCResult {
     LONOC_OK = 0,
     LONOC_MALLOC_ERR = 1,
@@ -27,7 +32,7 @@ typedef enum LonoCResult {
 typedef struct LonoCDevice {
     uint32_t device_id;
     int is_default;
-    char name[MA_MAX_DEVICE_NAME_LENGTH + 1];
+    char name[LONOC_MAX_DEVICE_NAME_LEN];
 } LonoCDevice;
 
 typedef struct LonoCDeviceCache {
@@ -148,6 +153,7 @@ void lonoc_drop_sound(LonoCSound* sound) {
 }
 
 // Copy an existing sound.
+//
 // Needed for simultaneous play.
 //
 // You cannot copy a sound you are streaming!
@@ -754,6 +760,7 @@ LonoCResult lonoc_fade_out_and_stop_sound(LonoCSound* sound, uint64_t fade_lengt
     sound->needs_reset = true;
     return LONOC_OK;
 }
+
 // Crossfade two sounds.
 //
 // Fade will start as soon as the function is called.
