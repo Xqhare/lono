@@ -428,9 +428,12 @@ LonoCResult lonoc_set_volume_of_sound(LonoCSound* sound, float volume) {
 // # Returns
 //
 // `LONOC_OK` (0) if successful.
-LonoCResult lonoc_get_volume_of_sound(LonoCSound* sound, float* volume) {
+LonoCResult lonoc_get_volume_of_sound(const LonoCSound* sound, float* volume) {
     if (sound == NULL) {
 	return LONOC_UNINITIALISED_SOUND;
+    }
+    if (volume == NULL) {
+	return LONOC_UNINITIALISED_OUT_PARAMETER;
     }
     *volume = ma_sound_get_volume(&sound->inner);
     return LONOC_OK;
@@ -521,7 +524,6 @@ LonoCResult lonoc_reset_sound(LonoCSound* sound) {
     if (result != LONOC_OK) {
 	goto drop;
     }
-    result = lonoc_set_volume_of_sound(sound, 1.0);
     sound->needs_reset = false;
 drop:
     return result;
@@ -678,9 +680,15 @@ drop:
 // # Returns
 //
 // `LONOC_OK` (0) if successful.
-LonoCResult lonoc_fade_in_sound(LonoCSound* sound, float volume_start, float volume_end, ma_uint64 fade_length_in_milliseconds) {
+LonoCResult lonoc_fade_in_sound(LonoCSound* sound, float volume_start, float volume_end, uint64_t fade_length_in_milliseconds) {
     if (sound == NULL) {
 	return LONOC_UNINITIALISED_SOUND;
+    }
+    if (sound->auto_reset && sound->needs_reset && !lonoc_is_sound_playing(sound)) {
+	LonoCResult result = lonoc_reset_sound(sound);
+	if (result != LONOC_OK) {
+	    return result;
+	}
     }
     ma_sound_set_fade_in_milliseconds(&sound->inner, volume_start, volume_end, fade_length_in_milliseconds);
     return LONOC_OK;
@@ -762,7 +770,7 @@ LonoCResult lonoc_fade_out_and_stop_sound(LonoCSound* sound, uint64_t fade_lengt
 // # Returns
 //
 // `LONOC_OK` (0) if successful.
-LonoCResult lonoc_crossfade_sound(LonoC* lonoc, LonoCSound* current_sound, LonoCSound* next_sound, ma_uint64 crossfade_length_in_millisecond) {
+LonoCResult lonoc_crossfade_sound(LonoC* lonoc, LonoCSound* current_sound, LonoCSound* next_sound, uint64_t crossfade_length_in_millisecond) {
     if (lonoc == NULL || lonoc->engine == NULL) {
 	return LONOC_UNINITIALISED;
     }
@@ -830,6 +838,9 @@ LonoCResult lonoc_start_in_milliseconds_sound(LonoC* lonoc, LonoCSound* sound, u
 
     ma_sound_set_start_time_in_milliseconds(&sound->inner, now + milliseconds_until_start);
     sound->needs_reset = true;
+    if ( ma_sound_start(&sound->inner) != MA_SUCCESS) {
+	return LONOC_MINIAUDIO_ERR;
+    }
     return LONOC_OK;
 }
 
@@ -859,9 +870,6 @@ LonoCResult lonoc_stop_in_milliseconds_sound(LonoC* lonoc, LonoCSound* sound, ui
     ma_uint64 now = ma_engine_get_time_in_milliseconds(lonoc->engine);
     ma_sound_set_stop_time_in_milliseconds(&sound->inner, now + milliseconds_until_stop);
     sound->needs_reset = true;
-    if ( ma_sound_start(&sound->inner) != MA_SUCCESS) {
-	return LONOC_MINIAUDIO_ERR;
-    }
     return LONOC_OK;
 }
 
