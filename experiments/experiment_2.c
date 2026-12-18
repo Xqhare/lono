@@ -48,47 +48,25 @@ void lonoc_drop_group(LonoCGroup* group) {
     ma_sound_group_uninit(&group->inner); 
     free(group);
 }
-
 LonoCResult lonoc_create_group(LonoC* lonoc, LonoCGroup** group) {
     if (lonoc == NULL || lonoc->engine == NULL) {
-	return LONOC_UNINITIALISED;
+        return LONOC_UNINITIALISED;
     }
     if (group == NULL) {
-	return LONOC_UNINITIALISED_OUT_PARAMETER;
+        return LONOC_UNINITIALISED_OUT_PARAMETER;
     }
-
-    LonoCResult result = LONOC_OK;
-    bool group_init = false;
-
-    ma_sound_group* new_group = malloc(sizeof(*new_group));
-    if (new_group == NULL) {
-	result = LONOC_MALLOC_ERR;
-	goto drop;
-    }
-    if (ma_sound_group_init(lonoc->engine, 0, NULL, new_group) != MA_SUCCESS) {
-	result = LONOC_INIT_MINIAUDIO_ERR;
-	goto drop;
-    }
-    group_init = true;
 
     LonoCGroup* out_group = calloc(1, sizeof(*out_group));
     if (out_group == NULL) {
-	result = LONOC_MALLOC_ERR;
-	goto drop;
+        return LONOC_MALLOC_ERR;
     }
-    out_group->inner = *new_group;
+    if (ma_sound_group_init(lonoc->engine, 0, NULL, &out_group->inner) != MA_SUCCESS) {
+        free(out_group);
+        return LONOC_INIT_MINIAUDIO_ERR;
+    }
 
-    if (result == LONOC_OK) {
-	*group = out_group;
-    }
-drop:
-    if (result != LONOC_OK) {
-	if (group_init) {
-	    ma_sound_group_uninit(new_group);
-	}
-	free(new_group);
-    }
-    return result;
+    *group = out_group;
+    return LONOC_OK;
 }
 
 LonoCResult lonoc_set_volume_of_group(LonoCGroup* group, float volume) {
@@ -143,36 +121,23 @@ LonoCResult lonoc_copy_sound(LonoC* lonoc, LonoCSound** out_sound, const LonoCSo
     if (pre_decode_sound) {
 	flag = MA_SOUND_FLAG_DECODE;
     }
-    int sound_init = false;
 
-    ma_sound* sound = malloc(sizeof(*sound));
+    LonoCSound* sound = calloc(1, sizeof(*sound));
     if (sound == NULL) {
 	result = LONOC_MALLOC_ERR;
 	goto drop;
     }
-    if (ma_sound_init_copy(lonoc->engine, &base_sound->inner, flag, group, sound) != MA_SUCCESS) {
+    if (ma_sound_init_copy(lonoc->engine, &base_sound->inner, flag, group, &sound->inner) != MA_SUCCESS) {
 	result = LONOC_INIT_MINIAUDIO_ERR;
+	free(sound);
 	goto drop;
     }
-    sound_init = true;
 
-    LonoCSound* new_sound = calloc(1, sizeof(*new_sound));
-    if (new_sound == NULL) {
-	result = LONOC_MALLOC_ERR;
-	goto drop;
-    }
-    new_sound->inner = *sound;
-    new_sound->needs_reset = false;
-    new_sound->auto_reset = true;
-    *out_sound = new_sound;
+    sound->needs_reset = false;
+    sound->auto_reset = true;
+    *out_sound = sound;
 
 drop:
-    if (result != LONOC_OK) {
-	if (sound_init) {
-	    ma_sound_uninit(sound);
-	}
-	free(sound);
-    }
     return result;
 }
 
@@ -189,7 +154,6 @@ LonoCResult lonoc_create_sound(LonoC* lonoc, LonoCSound** sound, const char* fil
     }
 
     LonoCResult result = LONOC_OK;
-    bool sound_init = false;
     ma_uint32 flag = MA_SOUND_FLAG_DECODE;
     if (streamed) {
 	flag = MA_SOUND_FLAG_STREAM;
@@ -198,20 +162,19 @@ LonoCResult lonoc_create_sound(LonoC* lonoc, LonoCSound** sound, const char* fil
     if (sound_group != NULL) {
 	group = &sound_group->inner;
     }
-    ma_sound* new_sound = malloc(sizeof(*new_sound));
     LonoCSound* out_sound = calloc(1, sizeof(*out_sound));
-    if (new_sound == NULL || out_sound == NULL) {
+    if (out_sound == NULL) {
 	result = LONOC_MALLOC_ERR;
 	goto drop;
     }
 
-    if (ma_sound_init_from_file(lonoc->engine, file_path, flag, group, NULL, new_sound) != MA_SUCCESS) {
+    if (ma_sound_init_from_file(lonoc->engine, file_path, flag, group, NULL, &out_sound->inner) != MA_SUCCESS) {
 	result = LONOC_INIT_MINIAUDIO_ERR;
+	free(out_sound);
+	*sound = NULL;
 	goto drop;
     }
-    sound_init = true;
 
-    out_sound->inner = *new_sound;
     out_sound->needs_reset = false;
     out_sound->auto_reset = true;
 
@@ -219,20 +182,15 @@ LonoCResult lonoc_create_sound(LonoC* lonoc, LonoCSound** sound, const char* fil
 	*sound = out_sound;
     }
 drop:
-    if (result != LONOC_OK) {
-	if (sound_init) {
-	    ma_sound_uninit(new_sound);
-	}
-	free(out_sound);
-	out_sound = NULL;
-	free(new_sound);
-    }
     return result;
 }
 
-LonoCResult lonoc_is_automatically_reseting_sound(LonoCSound* sound, bool* is_automatic) {
+LonoCResult lonoc_is_automatically_reseting_sound(const LonoCSound* sound, bool* is_automatic) {
     if (sound == NULL) {
 	return LONOC_UNINITIALISED_SOUND;
+    }
+    if (is_automatic == NULL) {
+	return LONOC_UNINITIALISED_OUT_PARAMETER;
     }
     *is_automatic = sound->auto_reset;
     return LONOC_OK;
@@ -678,7 +636,7 @@ drop:
 // # Arguments
 //
 // - `devices`: ptr to the allocated array obtained from `lonoc_all_devices`.
-void lonoc_devices_free(LonoCDevice* devices) { free(devices); }
+void lonoc_devices_drop(LonoCDevice* devices) { free(devices); }
 
 // Get all devices on the system.
 //
@@ -891,14 +849,111 @@ drop:
 
 int main(void) {
     LonoC* lonoc = NULL;
+    LonoCGroup* music_group = NULL;
+    LonoCSound* long_piece = NULL;
+    LonoCSound* other_long_piece = NULL;
+    LonoCGroup* sfx_group = NULL;
+    LonoCSound* short_piece = NULL;
+    LonoCSound* short_piece_copy = NULL;
+
     LonoCResult result = lonoc_sys_default_init(&lonoc);
-    if ( result == LONOC_OK) {
-	// Code doing stuff
-	sleep(1);
-    } else {
+    if ( result != LONOC_OK) {
 	fprintf(stderr, "Something went terribly wrong! Code: %i\n", result);
-	result = 69;
+	goto drop;
     }
+
+    result = lonoc_create_group(lonoc, &music_group);
+    if (result != LONOC_OK) {
+	goto drop;
+    }
+    result = lonoc_create_sound(lonoc, &long_piece, "cancan_by_xqhare.mp3", true, music_group);
+    if (result != LONOC_OK) {
+	goto drop;
+    }
+    result = lonoc_create_sound(lonoc, &other_long_piece, "latenight_by_xqhare.mp3", true, music_group);
+    if (result != LONOC_OK) {
+	goto drop;
+    }
+
+    result = lonoc_create_group(lonoc, &sfx_group);
+    if (result != LONOC_OK) {
+	goto drop;
+    }
+    result = lonoc_create_sound(lonoc, &short_piece, "QuayMotionClip.mp3", false, sfx_group);
+    if (result != LONOC_OK) {
+	goto drop;
+    }
+    result = lonoc_copy_sound(lonoc, &short_piece_copy, short_piece, sfx_group, true);
+    if (result != LONOC_OK) {
+	goto drop;
+    }
+
+    result = lonoc_set_master_volume(lonoc, 0.5);
+    if (result != LONOC_OK) {
+	goto drop;
+    }
+    result = lonoc_set_volume_of_group(music_group, 0.33);
+    if (result != LONOC_OK) {
+	goto drop;
+    }
+    result = lonoc_set_volume_of_group(sfx_group, 1.0);
+    if (result != LONOC_OK) {
+	goto drop;
+    }
+
+    result = lonoc_fade_in_sound(long_piece, 0.0, 1.0, 2000);
+    if (result != LONOC_OK) {
+	goto drop;
+    }
+    printf("Started playing long piece!\n");
+    result = lonoc_start_sound(long_piece);
+    if (result != LONOC_OK) {
+	goto drop;
+    }
+    sleep(2);
+    result = lonoc_set_master_volume(lonoc, 1.0);
+    if (result != LONOC_OK) {
+	goto drop;
+    }
+    result = lonoc_set_volume_of_group(music_group, 0.5);
+    if (result != LONOC_OK) {
+	goto drop;
+    }
+    printf("Started playing short piece overlapping!\n");
+    result = lonoc_start_sound(short_piece);
+    if (result != LONOC_OK) {
+	goto drop;
+    }
+    sleep(1);
+    result = lonoc_start_sound(short_piece_copy);
+    if (result != LONOC_OK) {
+	goto drop;
+    }
+    sleep(4);
+
+    printf("Crossfade!\n");
+    result = lonoc_crossfade_sound(lonoc, long_piece, other_long_piece, 2500);
+    if (result != LONOC_OK) {
+	goto drop;
+    }
+    sleep(4);
+
+    result = lonoc_stop_sound(other_long_piece);
+    if (result != LONOC_OK) {
+	goto drop;
+    }
+    printf("Silence at last!\n");
+    sleep(1);
+drop:
+    lonoc_drop_sound(short_piece_copy);
+    lonoc_drop_sound(short_piece);
+    lonoc_drop_group(sfx_group);
+    lonoc_drop_sound(other_long_piece);
+    lonoc_drop_sound(long_piece);
+    lonoc_drop_group(music_group);
     lonoc_drop(lonoc);
+    if ( result != LONOC_OK) {
+	fprintf(stderr, "Something went terribly wrong! Code: %i\n", result);
+    }
     return result;
 }
