@@ -257,7 +257,6 @@ LonoCResult lonoc_create_sound(LonoC* lonoc, LonoCSound** new_sound, const char*
     if (ma_sound_init_from_file(lonoc->engine, file_path, flag, group, NULL, &out_sound->inner) != MA_SUCCESS) {
 	result = LONOC_INIT_MINIAUDIO_ERR;
 	free(out_sound);
-	*new_sound = NULL;
 	goto drop;
     }
 
@@ -284,7 +283,7 @@ drop:
 // # Returns
 //
 // `LONOC_OK` (0) if successful.
-LonoCResult lonoc_is_automatically_reseting_sound(const LonoCSound* sound, bool* is_automatic) {
+LonoCResult lonoc_is_automatically_resetting_sound(const LonoCSound* sound, bool* is_automatic) {
     if (sound == NULL) {
 	return LONOC_UNINITIALISED_SOUND;
     }
@@ -403,7 +402,7 @@ bool lonoc_is_sound_looping(const LonoCSound* sound) {
     }
 }
 
-// Set the group volume.
+// Set the sound volume.
 //
 // # Arguments
 //
@@ -421,7 +420,7 @@ LonoCResult lonoc_set_volume_of_sound(LonoCSound* sound, float volume) {
     return LONOC_OK;
 }
 
-// Get the group volume.
+// Get the sound volume.
 //
 // # Arguments
 //
@@ -722,7 +721,7 @@ LonoCResult lonoc_fade_out_sound(LonoC* lonoc, LonoCSound* sound, uint64_t fade_
 	return LONOC_UNINITIALISED_SOUND;
     }
 
-    float rest_playtime = 0.0;
+    float rest_playtime = (uint64_t)(rest_playtime * 1000.0f);
     LonoCResult result = lonoc_rest_playtime_of_sound(sound, &rest_playtime);
     if (result != LONOC_OK) {
 	goto drop;
