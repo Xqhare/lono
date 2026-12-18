@@ -721,7 +721,7 @@ LonoCResult lonoc_fade_out_sound(LonoC* lonoc, LonoCSound* sound, uint64_t fade_
 	return LONOC_UNINITIALISED_SOUND;
     }
 
-    float rest_playtime = (uint64_t)(rest_playtime * 1000.0f);
+    float rest_playtime = 0.0;
     LonoCResult result = lonoc_rest_playtime_of_sound(sound, &rest_playtime);
     if (result != LONOC_OK) {
 	goto drop;
@@ -730,7 +730,7 @@ LonoCResult lonoc_fade_out_sound(LonoC* lonoc, LonoCSound* sound, uint64_t fade_
     if (rest_playtime < 0.0f) rest_playtime = 0.0f;
 
     ma_uint64 now = ma_engine_get_time_in_milliseconds(lonoc->engine);
-    ma_sound_set_stop_time_with_fade_in_milliseconds(&sound->inner, now + (rest_playtime * 1000), fade_length_milliseconds);
+    ma_sound_set_stop_time_with_fade_in_milliseconds(&sound->inner, now + (uint64_t)(rest_playtime * 1000.0f), fade_length_milliseconds);
 
     sound->needs_reset = true;
 drop:
@@ -1209,11 +1209,11 @@ int main(void) {
     if (result != LONOC_OK) {
 	goto drop;
     }
-    result = lonoc_create_sound(lonoc, &long_piece, "cancan_by_xqhare.mp3", true, music_group);
+    result = lonoc_create_sound(lonoc, &long_piece, "../examples/data/cancan_by_xqhare.mp3", true, music_group);
     if (result != LONOC_OK) {
 	goto drop;
     }
-    result = lonoc_create_sound(lonoc, &other_long_piece, "latenight_by_xqhare.mp3", true, music_group);
+    result = lonoc_create_sound(lonoc, &other_long_piece, "../examples/data/latenight_by_xqhare.mp3", true, music_group);
     if (result != LONOC_OK) {
 	goto drop;
     }
@@ -1222,7 +1222,7 @@ int main(void) {
     if (result != LONOC_OK) {
 	goto drop;
     }
-    result = lonoc_create_sound(lonoc, &short_piece, "QuayMotionClip.mp3", false, sfx_group);
+    result = lonoc_create_sound(lonoc, &short_piece, "../examples/data/QuayMotionClip.mp3", false, sfx_group);
     if (result != LONOC_OK) {
 	goto drop;
     }
