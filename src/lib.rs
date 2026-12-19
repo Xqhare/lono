@@ -1,4 +1,5 @@
 #![cfg_attr(doc, doc = include_str!("../README.md"))]
+#![cfg_attr(not(doc), doc = "Lono audio backend library.")]
 #![warn(missing_docs)]
 #![warn(clippy::pedantic)]
 #![warn(clippy::all)]
@@ -29,8 +30,8 @@
     clippy::mod_module_files,
     reason = "Ignored warnings"
 )]
-
 mod error;
+mod ffi;
 
 /// Adds two numbers
 #[must_use]
