@@ -38,8 +38,8 @@ fn main() {
         "lonoc/lonoc.h",
         "lonoc/lonoc_internal.h",
         "lonoc/lonoc.c",
-        "lonoc/lono_group.c",
-        "lonoc/lono_sound.c",
+        "lonoc/lonoc_group.c",
+        "lonoc/lonoc_sound.c",
         "lonoc/miniaudio/miniaudio.c",
         "lonoc/miniaudio/miniaudio.h",
     ] {
