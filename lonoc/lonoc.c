@@ -20,31 +20,6 @@ _Static_assert(LONOC_MAX_DEVICE_NAME_LEN == MA_MAX_DEVICE_NAME_LENGTH + 1,
 // # Returns
 //
 // `LONOC_OK` (0) if successful.
-static LonoCResult lonoc_devices_init(LonoC* lonoc);
-
-void lonoc_drop(LonoC* lonoc) {
-    if (lonoc == NULL) return;
-    if (lonoc->engine)       { ma_engine_uninit(lonoc->engine);            free(lonoc->engine);       }
-    if (lonoc->context)      { ma_context_uninit(lonoc->context);          free(lonoc->context);      }
-    free(lonoc);
-}
-LonoCResult lonoc_set_master_volume(LonoC* lonoc, float volume) {
-    if (lonoc == NULL || lonoc->engine == NULL) {
-	return LONOC_UNINITIALISED;
-    }
-    ma_engine_set_volume(lonoc->engine, volume);
-    return LONOC_OK;
-}
-LonoCResult lonoc_get_master_volume(const LonoC* lonoc, float* out_float) {
-    if (lonoc == NULL || lonoc->engine == NULL) {
-	return LONOC_UNINITIALISED;
-    }
-    if (out_float == NULL) {
-	return LONOC_UNINITIALISED_OUT_PARAMETER;
-    }
-    *out_float = ma_engine_get_volume(lonoc->engine);
-    return LONOC_OK;
-}
 static LonoCResult lonoc_devices_init(LonoC* lonoc) {
     if (lonoc == NULL || lonoc->context == NULL) {
 	return LONOC_UNINITIALISED;
@@ -74,6 +49,30 @@ drop:
     return result;
 }
 void lonoc_devices_drop(LonoCDevice* devices) { free(devices); }
+
+void lonoc_drop(LonoC* lonoc) {
+    if (lonoc == NULL) return;
+    if (lonoc->engine)       { ma_engine_uninit(lonoc->engine);            free(lonoc->engine);       }
+    if (lonoc->context)      { ma_context_uninit(lonoc->context);          free(lonoc->context);      }
+    free(lonoc);
+}
+LonoCResult lonoc_set_master_volume(LonoC* lonoc, float volume) {
+    if (lonoc == NULL || lonoc->engine == NULL) {
+	return LONOC_UNINITIALISED;
+    }
+    ma_engine_set_volume(lonoc->engine, volume);
+    return LONOC_OK;
+}
+LonoCResult lonoc_get_master_volume(const LonoC* lonoc, float* out_float) {
+    if (lonoc == NULL || lonoc->engine == NULL) {
+	return LONOC_UNINITIALISED;
+    }
+    if (out_float == NULL) {
+	return LONOC_UNINITIALISED_OUT_PARAMETER;
+    }
+    *out_float = ma_engine_get_volume(lonoc->engine);
+    return LONOC_OK;
+}
 LonoCResult lonoc_all_devices(LonoC* lonoc, LonoCDevice** out_devices, uint32_t* out_devices_amount) {
     if (lonoc == NULL || lonoc->context == NULL ) {
 	return LONOC_UNINITIALISED;

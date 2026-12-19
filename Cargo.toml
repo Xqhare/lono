@@ -37,3 +37,6 @@ nemesis = { git = "https://github.com/xqhare/nemesis.git" }
 
 # Signal-handling library
 # hades = { git = "https://github.com/xqhare/hades.git" }
+
+[build-dependencies]
+cc = "1"

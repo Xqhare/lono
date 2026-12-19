@@ -12,6 +12,6 @@ LonoC makes several key assumptions that limit it to being a backend for Lono on
 
 This code is licensed under the same license as Lono: [License file](../LICENSE).
 
-This is my first C project, thus I tried to make it as good as I could to serve as my 'golden reference' in the future.
+This is my first C project, and I tried to make it as good as I could to serve as my 'golden reference' in the future.
 
-You can find an example [here](../examples/lonoc_example.c)
+You can find an example on how to use the most important functions [here](../examples/lonoc_example.c)

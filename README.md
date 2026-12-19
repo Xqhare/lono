@@ -41,6 +41,15 @@ Lono = { git = "https://github.com/xqhare/lono" }
 
 ```
 
+## Backend
+
+`Lono` uses the C library `miniaudio` as its backend.
+
+For this I have written a small C library `LonoC`: [Readme](lonoc/README).
+
+Because of this, `Lono` also pulls in the [`cc`](https://crates.io/crates/cc) crate for building.
+`cc` is maintained by the rust-lang team, and is thus part of the standard library. Fight me.
+
 ## License
 
 Lono is distributed under the [MIT](https://github.com/xqhare/lono/blob/master/LICENSE) license.
