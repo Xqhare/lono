@@ -1,20 +1,22 @@
 //! FFI definitions for interacting with `LonoCSound`
+//! See lonoc/lonoc.h for full C API docs
 
-use core::ffi::{c_char, c_int};
+use core::ffi::{c_char, c_float, c_int};
 use core::marker::{PhantomData, PhantomPinned};
-use std::ffi::c_float;
 
 use crate::ffi::LonoC;
 use crate::ffi::group::LonoCGroup;
 
 #[repr(C)]
 pub struct LonoCSound {
-    _data: (),
+    _data: [u8; 0],
     _marker: PhantomData<(*mut u8, PhantomPinned)>,
 }
 
 unsafe extern "C" {
     pub fn lonoc_drop_sound(sound: *mut LonoCSound);
+    /// `group` may be `NULL` for no group
+    /// `new_sound` must be freed manually via `lonoc_drop_sound`
     pub fn lonoc_copy_sound(
         lonoc: *mut LonoC,
         new_sound: *mut *mut LonoCSound,
@@ -22,6 +24,8 @@ unsafe extern "C" {
         group: *mut LonoCGroup,
         pre_decode_sound: bool,
     ) -> c_int;
+    /// `group` may be `NULL` for no group
+    /// `new_sound` must be freed manually via `lonoc_drop_sound`
     pub fn lonoc_create_sound(
         lonoc: *mut LonoC,
         new_sound: *mut *mut LonoCSound,
