@@ -58,7 +58,7 @@ impl Lono {
     pub fn is_sound_auto_resetting(&self, sound: SoundIndex) -> LonoResult<bool> {
         let mut bool = false;
         check(unsafe {
-            lonoc_is_automatically_resetting_sound(self.get_sound_const_ptr(sound)?, &mut bool)
+            lonoc_is_automatically_resetting_sound(self.get_sound_const_ptr(sound)?, &raw mut bool)
         })?;
         Ok(bool)
     }
@@ -95,7 +95,7 @@ impl Lono {
     /// [`Lono`] has more information about the volume.
     pub fn get_sound_volume(&self, sound: SoundIndex) -> LonoResult<f32> {
         let mut vol = 0.0;
-        check(unsafe { lonoc_get_volume_of_sound(self.get_sound_const_ptr(sound)?, &mut vol) })?;
+        check(unsafe { lonoc_get_volume_of_sound(self.get_sound_const_ptr(sound)?, &raw mut vol) })?;
         Ok(vol)
     }
     /// Seek to the start of a sound.
@@ -139,7 +139,7 @@ impl Lono {
     pub fn sound_rest_playtime(&self, sound: SoundIndex) -> LonoResult<f32> {
         let mut rest = 0.0;
         check(unsafe {
-            lonoc_rest_playtime_of_sound(self.get_sound_const_ptr(sound)?, &mut rest)
+            lonoc_rest_playtime_of_sound(self.get_sound_const_ptr(sound)?, &raw mut rest)
         })?;
         Ok(rest)
     }

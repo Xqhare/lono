@@ -34,7 +34,7 @@ impl Lono {
     /// [`Lono`] has more information about the volume.
     pub fn get_group_volume(&self, group: GroupIndex) -> LonoResult<f32> {
         let mut volume = 0.0;
-        check(unsafe { lonoc_get_volume_of_group(self.get_group_const_ptr(group)?, &mut volume) })?;
+        check(unsafe { lonoc_get_volume_of_group(self.get_group_const_ptr(group)?, &raw mut volume) })?;
         Ok(volume)
     }
     pub(crate) fn get_group_ptr(&mut self, group: GroupIndex) -> LonoResult<*mut LonoCGroup> {

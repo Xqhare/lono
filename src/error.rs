@@ -10,7 +10,7 @@ pub enum LonoError {
     Io(std::io::Error),
 }
 
-pub fn new_lono_error<S: AsRef<str>>(msg: S) -> NemesisError {
+pub fn new_lono_error<S>(msg: S) -> NemesisError where S: AsRef<str> {
     NemesisError::new("Lono error", msg.as_ref())
 }
 
