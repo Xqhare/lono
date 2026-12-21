@@ -48,7 +48,7 @@ use athena::slot_map::{SlotMap, SlotMapIndex};
 use nemesis::{NemesisError, NemesisResultExt as _};
 
 use crate::{
-    error::{LonoResult, new_lono_error},
+    error::new_lono_error,
     ffi::{
         LonoC, LonoCDevice, RawLono,
         group::{LonoCGroup, RawGroup, lonoc_create_group},
@@ -56,8 +56,7 @@ use crate::{
         lonoc_get_master_volume, lonoc_set_master_volume, lonoc_sys_default_init,
         sound::{LonoCSound, RawSound, lonoc_copy_sound, lonoc_create_sound},
     },
-    group::GroupIndex,
-    sound::{Sound, SoundIndex},
+    sound::Sound,
     utils::check,
 };
 mod error;
@@ -65,6 +64,8 @@ mod ffi;
 mod group;
 mod sound;
 mod utils;
+
+pub use crate::{error::LonoResult, group::GroupIndex, sound::SoundIndex};
 
 /// The main [`Lono`] struct.
 ///
@@ -101,7 +102,7 @@ pub struct Lono {
 /// Get all playback devices of the system via [`LonoBuilder::get_devices()`].
 /// See [`LonoDevice`] for more information.
 ///
-/// Pass the appropriate `LonoDevice.device_id` to [`LonoBuilder::add_device()`].
+/// Pass the appropriate `LonoDevice.device_id` to [`LonoBuilder::build()`].
 ///
 /// Call [`LonoBuilder::build()`] afterward to get the [`Lono`] instance.
 #[non_exhaustive]
@@ -113,12 +114,13 @@ pub struct LonoBuilder {
 ///
 /// # Fields:
 ///
-/// - `device_id`: the id needed to pass into [`LonoBuilder::add_device()`]
+/// - `device_id`: the id needed to pass into [`LonoBuilder::build()`]
 /// - `is_default`: `true` for the device that is set as the system default audio playback device. `false` otherwise
 /// - `name`: a user display ready string containing the name of the device
 #[non_exhaustive]
+#[derive(Debug, Clone)]
 pub struct LonoDevice {
-    /// The device id needed for [`LonoBuilder::add_device()`]
+    /// The device id needed for [`LonoBuilder::build()`]
     pub device_id: u32,
     /// `true` for the system default audio playback device
     pub is_default: bool,
@@ -319,7 +321,7 @@ impl Lono {
             file_path
                 .as_os_str()
                 .to_str()
-                .ok_or(new_lono_error("Path is invalid utf8!"))?,
+                .ok_or_else(|| new_lono_error("Path is invalid utf8!"))?,
         )
         .map_err(|err| NemesisError::new("Lono error", err))
         .add_ctx("Cannot convert file path into a valid 'C string'!")?;

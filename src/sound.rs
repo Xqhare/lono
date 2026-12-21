@@ -1,4 +1,7 @@
+use std::time::Duration;
+
 use athena::slot_map::SlotMapIndex;
+use nemesis::NemesisError;
 
 use crate::{
     GroupIndex, Lono,
@@ -54,7 +57,7 @@ impl Sound {
 }
 
 impl Lono {
-    /// Check if a sound is automatically reseting itself.
+    /// Check if a sound is automatically resetting itself.
     pub fn is_sound_auto_resetting(&self, sound: SoundIndex) -> LonoResult<bool> {
         let mut bool = false;
         check(unsafe {
@@ -95,7 +98,9 @@ impl Lono {
     /// [`Lono`] has more information about the volume.
     pub fn get_sound_volume(&self, sound: SoundIndex) -> LonoResult<f32> {
         let mut vol = 0.0;
-        check(unsafe { lonoc_get_volume_of_sound(self.get_sound_const_ptr(sound)?, &raw mut vol) })?;
+        check(unsafe {
+            lonoc_get_volume_of_sound(self.get_sound_const_ptr(sound)?, &raw mut vol)
+        })?;
         Ok(vol)
     }
     /// Seek to the start of a sound.
@@ -149,8 +154,10 @@ impl Lono {
         sound: SoundIndex,
         volume_start: f32,
         volume_end: f32,
-        fade_length_milliseconds: u64,
+        fade_length: Duration,
     ) -> LonoResult<()> {
+        let fade_length_milliseconds = u64::try_from(fade_length.as_millis())
+            .map_err(|err| NemesisError::new("Lono error", err))?;
         check(unsafe {
             lonoc_fade_in_sound(
                 self.get_sound_ptr(sound)?,
@@ -161,11 +168,9 @@ impl Lono {
         })
     }
     /// Set a sound to fade out over its final N ms.
-    pub fn sound_fade_out(
-        &mut self,
-        sound: SoundIndex,
-        fade_length_milliseconds: u64,
-    ) -> LonoResult<()> {
+    pub fn sound_fade_out(&mut self, sound: SoundIndex, fade_length: Duration) -> LonoResult<()> {
+        let fade_length_milliseconds = u64::try_from(fade_length.as_millis())
+            .map_err(|err| NemesisError::new("Lono error", err))?;
         check(unsafe {
             lonoc_fade_out_sound(
                 self.raw.as_ptr(),
@@ -178,8 +183,10 @@ impl Lono {
     pub fn sound_fade_out_and_stop(
         &mut self,
         sound: SoundIndex,
-        fade_length_milliseconds: u64,
+        fade_length: Duration,
     ) -> LonoResult<()> {
+        let fade_length_milliseconds = u64::try_from(fade_length.as_millis())
+            .map_err(|err| NemesisError::new("Lono error", err))?;
         check(unsafe {
             lonoc_fade_out_and_stop_sound(self.get_sound_ptr(sound)?, fade_length_milliseconds)
         })
@@ -189,8 +196,13 @@ impl Lono {
         &mut self,
         current_sound: SoundIndex,
         next_sound: SoundIndex,
-        fade_length_milliseconds: u64,
+        fade_length: Duration,
     ) -> LonoResult<()> {
+        if current_sound == next_sound {
+            return Err(new_lono_error("Cannot crossfade a sound with itself!"));
+        }
+        let fade_length_milliseconds = u64::try_from(fade_length.as_millis())
+            .map_err(|err| NemesisError::new("Lono error", err))?;
         check(unsafe {
             lonoc_crossfade_sound(
                 self.raw.as_ptr(),
@@ -204,13 +216,13 @@ impl Lono {
     pub fn sound_start_in_milliseconds(
         &mut self,
         sound: SoundIndex,
-        fade_length_milliseconds: u64,
+        milliseconds_until_start: u64,
     ) -> LonoResult<()> {
         check(unsafe {
             lonoc_start_in_milliseconds_sound(
                 self.raw.as_ptr(),
                 self.get_sound_ptr(sound)?,
-                fade_length_milliseconds,
+                milliseconds_until_start,
             )
         })
     }
@@ -218,13 +230,13 @@ impl Lono {
     pub fn sound_stop_in_milliseconds(
         &mut self,
         sound: SoundIndex,
-        fade_length_milliseconds: u64,
+        milliseconds_until_stop: u64,
     ) -> LonoResult<()> {
         check(unsafe {
             lonoc_stop_in_milliseconds_sound(
                 self.raw.as_ptr(),
                 self.get_sound_ptr(sound)?,
-                fade_length_milliseconds,
+                milliseconds_until_stop,
             )
         })
     }
@@ -232,9 +244,9 @@ impl Lono {
         Ok(self
             .sounds
             .get_mut(sound.as_idx())
-            .ok_or(new_lono_error(
-                "Invalid 'soundIndex'. The group was probably removed earlier.",
-            ))?
+            .ok_or_else(|| {
+                new_lono_error("Invalid 'SoundIndex'. The sound was probably removed earlier.")
+            })?
             .raw
             .as_ptr())
     }
@@ -242,9 +254,9 @@ impl Lono {
         Ok(self
             .sounds
             .get(sound.as_idx())
-            .ok_or(new_lono_error(
-                "Invalid 'soundIndex'. The group was probably removed earlier.",
-            ))?
+            .ok_or_else(|| {
+                new_lono_error("Invalid 'SoundIndex'. The sound was probably removed earlier.")
+            })?
             .raw
             .as_const_ptr())
     }

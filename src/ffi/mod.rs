@@ -62,14 +62,7 @@ unsafe extern "C" {
     /// `lonoc` must be freed manually via `lonoc_drop`
     pub fn lonoc_create(lonoc: *mut *mut LonoC) -> c_int;
     pub fn lonoc_sys_default_init(lonoc: *mut *mut LonoC) -> c_int;
-    #[expect(
-        clippy::allow_attributes,
-        reason = "expect doesnt work on the line below"
-    )]
-    #[allow(
-        dead_code,
-        reason = "Used only in the test `device_name_eq_across_c_and_rust`"
-    )]
+    #[cfg(test)]
     pub fn lonoc_max_device_name_len() -> usize;
 }
 
