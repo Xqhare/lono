@@ -26,6 +26,10 @@
     clippy::absolute_paths,
     reason = "Ignored warnings"
 )]
+#![expect(
+    clippy::undocumented_unsafe_blocks,
+    reason = "The entire library is one giant unsafe block really. The underlying C code and ffi are sound."
+)]
 
 use std::{
     ffi::{CStr, CString},
@@ -117,6 +121,8 @@ impl LonoBuilder {
     /// Create a new [`LonoBuilder`].
     ///
     /// Use [`Lono::new_custom()`] instead.
+    ///
+    /// # Returns
     pub fn new() -> LonoResult<LonoBuilder> {
         let mut lonoc_ptr: *mut LonoC = std::ptr::null_mut();
         check(unsafe { lonoc_create(&raw mut lonoc_ptr) })?;
