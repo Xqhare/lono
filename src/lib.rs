@@ -101,7 +101,7 @@ impl GroupIndex {
 ///
 /// Each tier can be controlled separately.
 ///
-/// Please not that the final output volume of [`Lono`] is not the real final playback volume.
+/// Please note that the final output volume of [`Lono`] is not the real final playback volume.
 /// User system configurations, other software interacting with the audio stream,
 /// and things like the physical volume dial of the speaker can still affect the volume.
 #[non_exhaustive]

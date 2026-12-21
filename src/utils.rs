@@ -9,7 +9,7 @@ pub fn check(result: c_int) -> LonoResult<()> {
     match result {
         0 => Ok(()),
         1 => Err(NemesisError::new(name, "Malloc error")),
-        2 => Err(NemesisError::new(name, "Initalising miniaudio error")),
+        2 => Err(NemesisError::new(name, "Initialising miniaudio error")),
         3 => Err(NemesisError::new(name, "Can't get devices")),
         4 => Err(NemesisError::new(name, "No playback devices")),
         5 => Err(NemesisError::new(name, "DeviceID invalid")),
@@ -21,7 +21,7 @@ pub fn check(result: c_int) -> LonoResult<()> {
         11 => Err(NemesisError::new(name, "Miniaudio internal error")),
         12 => Err(NemesisError::new(name, "Sound already playing")),
         13 => Err(NemesisError::new(name, "Sound not playing")),
-        14 => Err(NemesisError::new(name, "Uninitalised parameter")),
+        14 => Err(NemesisError::new(name, "Uninitialised parameter")),
         _ => Err(NemesisError::new(name, "Unknown error code")),
     }
 }
