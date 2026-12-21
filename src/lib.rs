@@ -21,6 +21,9 @@
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
     clippy::mod_module_files,
+    clippy::multiple_inherent_impl,
+    clippy::let_underscore_untyped,
+    clippy::absolute_paths,
     reason = "Ignored warnings"
 )]
 
@@ -51,7 +54,6 @@ mod ffi;
 mod group;
 mod sound;
 mod utils;
-
 
 /// The main [`Lono`] struct.
 ///
@@ -127,6 +129,10 @@ impl LonoBuilder {
     /// See [`LonoDevice`] for more information.
     ///
     /// You will not need the returned value after creating [`Lono`].
+    #[expect(
+        clippy::multiple_unsafe_ops_per_block,
+        reason = "creating the devices vec needs to steps."
+    )]
     pub fn get_devices(&mut self) -> LonoResult<Vec<LonoDevice>> {
         let mut ptr: *mut LonoCDevice = std::ptr::null_mut();
         let mut count: u32 = 0;
@@ -145,7 +151,9 @@ impl LonoBuilder {
                 })
                 .collect()
         };
-        unsafe { lonoc_devices_drop(ptr); }
+        unsafe {
+            lonoc_devices_drop(ptr);
+        }
 
         Ok(devices)
     }
@@ -158,7 +166,7 @@ impl LonoBuilder {
     pub fn build(mut self, device_id: Option<u32>) -> LonoResult<Lono> {
         let id_ptr = device_id
             .as_ref()
-            .map_or(std::ptr::null(), |id| std::ptr::from_ref::<u32>(id));
+            .map_or(std::ptr::null(), std::ptr::from_ref::<u32>);
         check(unsafe { lonoc_attach_device(self.raw.as_ptr(), id_ptr) })?;
         Ok(Lono {
             sounds: SlotMap::new(),
@@ -283,7 +291,10 @@ impl Lono {
         file_path: P,
         streamed: bool,
         sound_group: Option<GroupIndex>,
-    ) -> LonoResult<SoundIndex> where P: AsRef<Path> {
+    ) -> LonoResult<SoundIndex>
+    where
+        P: AsRef<Path>,
+    {
         let file_path = file_path.as_ref();
         if !file_path.exists() {
             return Err(new_lono_error(format!(
@@ -395,7 +406,7 @@ impl Lono {
     /// The returned value will be between `0.0` (silence) and `1.0`.
     /// [`Lono`] has more information about the volume.
     pub fn get_master_volume(&self) -> LonoResult<f32> {
-        let mut volume: f32 = 0.0_f32;
+        let mut volume = 0.0;
         check(unsafe { lonoc_get_master_volume(self.raw.as_const_ptr(), &raw mut volume) })?;
         Ok(volume)
     }
