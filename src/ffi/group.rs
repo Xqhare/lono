@@ -28,6 +28,9 @@ impl RawGroup {
     pub fn as_ptr(&mut self) -> *mut LonoCGroup {
         self.0
     }
+    pub fn as_const_ptr(&self) -> *const LonoCGroup {
+        self.0
+    }
 }
 
 unsafe extern "C" {

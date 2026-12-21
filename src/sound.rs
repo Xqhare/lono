@@ -1,9 +1,24 @@
+use athena::slot_map::SlotMapIndex;
+
 use crate::{GroupIndex, ffi::sound::RawSound};
 
 pub struct Sound {
     raw: RawSound,
     group_idx: Option<GroupIndex>,
     streamed: bool,
+}
+
+/// The index of a `Sound` in `Lono`
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SoundIndex(SlotMapIndex);
+
+impl SoundIndex {
+    pub(crate) fn as_idx(self) -> SlotMapIndex {
+        self.0
+    }
+    pub(crate) fn new(idx: SlotMapIndex) -> SoundIndex {
+        SoundIndex(idx)
+    }
 }
 
 impl Sound {

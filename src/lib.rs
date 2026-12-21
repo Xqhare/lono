@@ -49,39 +49,18 @@ use crate::{
         lonoc_get_master_volume, lonoc_set_master_volume, lonoc_sys_default_init,
         sound::{LonoCSound, RawSound, lonoc_copy_sound, lonoc_create_sound},
     },
-    sound::Sound,
+    group::GroupIndex,
+    sound::{Sound, SoundIndex},
     utils::check,
 };
 mod error;
 mod ffi;
+mod group;
 mod sound;
 mod utils;
 
-/// The index of a `Sound` in `Lono`
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct SoundIndex(SlotMapIndex);
-
-impl SoundIndex {
-    pub(crate) fn as_idx(self) -> SlotMapIndex {
-        self.0
-    }
-    pub(crate) fn new(idx: SlotMapIndex) -> SoundIndex {
-        SoundIndex(idx)
-    }
-}
-
-/// The index of a `Group` in `Lono`
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct GroupIndex(SlotMapIndex);
-
-impl GroupIndex {
-    pub(crate) fn as_idx(self) -> SlotMapIndex {
-        self.0
-    }
-    pub(crate) fn new(idx: SlotMapIndex) -> GroupIndex {
-        GroupIndex(idx)
-    }
-}
+pub use group::*;
+pub use sound::*;
 
 /// The main [`Lono`] struct.
 ///
@@ -336,13 +315,7 @@ impl Lono {
         let mut sound: *mut LonoCSound = std::ptr::null_mut();
         let group_ptr = match sound_group {
             None => std::ptr::null_mut(),
-            Some(idx) => self
-                .groups
-                .get_mut(idx.as_idx())
-                .ok_or_else(|| {
-                    new_lono_error("Invalid 'GroupIndex'. The group was probably removed earlier.")
-                })?
-                .as_ptr(),
+            Some(idx) => self.get_group_ptr(idx)?,
         };
         let result = unsafe {
             lonoc_create_sound(
@@ -391,22 +364,17 @@ impl Lono {
         if base_sound.is_streamed() {
             return Err(new_lono_error("Cannot copy a streamed sound!"));
         }
+        let base_sound = base_sound.raw().as_ptr();
         let mut sound: *mut LonoCSound = std::ptr::null_mut();
         let group_ptr = match sound_group {
             None => std::ptr::null_mut(),
-            Some(idx) => self
-                .groups
-                .get_mut(idx.as_idx())
-                .ok_or_else(|| {
-                    new_lono_error("Invalid 'GroupIndex'. The group was probably removed earlier.")
-                })?
-                .as_ptr(),
+            Some(idx) => self.get_group_ptr(idx)?,
         };
         let result = unsafe {
             lonoc_copy_sound(
                 self.raw.as_ptr(),
                 &mut sound,
-                base_sound.raw().as_ptr(),
+                base_sound,
                 group_ptr,
                 pre_decode,
             )
@@ -431,6 +399,7 @@ impl Lono {
     }
     /// Set the master volume.
     ///
+    /// The volume may be between `0.0` (silence) and `1.0`.
     /// [`Lono`] has more information about the volume.
     pub fn set_master_volume(&mut self, volume: f32) -> LonoResult<()> {
         let result = unsafe { lonoc_set_master_volume(self.raw.as_ptr(), volume) };
@@ -438,6 +407,7 @@ impl Lono {
     }
     /// Get the master volume.
     ///
+    /// The returned value will be between `0.0` (silence) and `1.0`.
     /// [`Lono`] has more information about the volume.
     pub fn get_master_volume(&self) -> LonoResult<f32> {
         let mut volume: f32 = 0.0f32;
