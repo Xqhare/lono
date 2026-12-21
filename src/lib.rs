@@ -126,8 +126,7 @@ impl LonoBuilder {
     /// Use [`Lono::new_custom()`] instead.
     pub fn new() -> LonoResult<LonoBuilder> {
         let mut lonoc_ptr: *mut LonoC = std::ptr::null_mut();
-        let result = unsafe { lonoc_create(&mut lonoc_ptr) };
-        check(result)?;
+        check(unsafe { lonoc_create(&mut lonoc_ptr) })?;
         Ok(LonoBuilder {
             raw: RawLono::new(lonoc_ptr),
         })
@@ -140,8 +139,7 @@ impl LonoBuilder {
     pub fn get_devices(&mut self) -> LonoResult<Vec<LonoDevice>> {
         let mut ptr: *mut LonoCDevice = std::ptr::null_mut();
         let mut count: u32 = 0;
-        let res = unsafe { lonoc_all_devices(self.raw.as_ptr(), &mut ptr, &mut count) };
-        check(res)?;
+        check(unsafe { lonoc_all_devices(self.raw.as_ptr(), &mut ptr, &mut count) })?;
 
         let devices: Vec<LonoDevice> = unsafe {
             let slice = std::slice::from_raw_parts(ptr, count as usize);
@@ -170,8 +168,7 @@ impl LonoBuilder {
         let id_ptr = device_id
             .as_ref()
             .map_or(std::ptr::null(), |id| id as *const u32);
-        let result = unsafe { lonoc_attach_device(self.raw.as_ptr(), id_ptr) };
-        check(result)?;
+        check(unsafe { lonoc_attach_device(self.raw.as_ptr(), id_ptr) })?;
         Ok(Lono {
             sounds: SlotMap::new(),
             groups: SlotMap::new(),
@@ -184,8 +181,7 @@ impl Lono {
     /// Create a new [`Lono`] instance attached to the system default audio playback device.
     pub fn new() -> LonoResult<Lono> {
         let mut lonoc_ptr: *mut LonoC = std::ptr::null_mut();
-        let result = unsafe { lonoc_sys_default_init(&mut lonoc_ptr) };
-        check(result)?;
+        check(unsafe { lonoc_sys_default_init(&mut lonoc_ptr) })?;
         Ok(Lono {
             raw: RawLono::new(lonoc_ptr),
             groups: SlotMap::new(),
@@ -216,8 +212,7 @@ impl Lono {
     /// it.
     pub fn group_create(&mut self) -> LonoResult<GroupIndex> {
         let mut group: *mut LonoCGroup = std::ptr::null_mut();
-        let result = unsafe { lonoc_create_group(self.raw.as_ptr(), &mut group) };
-        check(result)?;
+        check(unsafe { lonoc_create_group(self.raw.as_ptr(), &mut group) })?;
         Ok(GroupIndex::new(self.groups.insert(RawGroup::new(group))))
     }
     /// Removes a Group.
@@ -317,7 +312,7 @@ impl Lono {
             None => std::ptr::null_mut(),
             Some(idx) => self.get_group_ptr(idx)?,
         };
-        let result = unsafe {
+        check(unsafe {
             lonoc_create_sound(
                 self.raw.as_ptr(),
                 &mut sound,
@@ -325,8 +320,7 @@ impl Lono {
                 streamed,
                 group_ptr,
             )
-        };
-        check(result)?;
+        })?;
         Ok(SoundIndex::new(self.sounds.insert(Sound::new(
             RawSound::new(sound),
             sound_group,
@@ -370,7 +364,7 @@ impl Lono {
             None => std::ptr::null_mut(),
             Some(idx) => self.get_group_ptr(idx)?,
         };
-        let result = unsafe {
+        check(unsafe {
             lonoc_copy_sound(
                 self.raw.as_ptr(),
                 &mut sound,
@@ -378,8 +372,7 @@ impl Lono {
                 group_ptr,
                 pre_decode,
             )
-        };
-        check(result)?;
+        })?;
         Ok(SoundIndex::new(self.sounds.insert(Sound::new(
             RawSound::new(sound),
             sound_group,
@@ -402,8 +395,7 @@ impl Lono {
     /// The volume may be between `0.0` (silence) and `1.0`.
     /// [`Lono`] has more information about the volume.
     pub fn set_master_volume(&mut self, volume: f32) -> LonoResult<()> {
-        let result = unsafe { lonoc_set_master_volume(self.raw.as_ptr(), volume) };
-        check(result)
+        check(unsafe { lonoc_set_master_volume(self.raw.as_ptr(), volume) })
     }
     /// Get the master volume.
     ///
@@ -411,8 +403,7 @@ impl Lono {
     /// [`Lono`] has more information about the volume.
     pub fn get_master_volume(&self) -> LonoResult<f32> {
         let mut volume: f32 = 0.0f32;
-        let result = unsafe { lonoc_get_master_volume(self.raw.as_const_ptr(), &mut volume) };
-        check(result)?;
+        check(unsafe { lonoc_get_master_volume(self.raw.as_const_ptr(), &mut volume) })?;
         Ok(volume)
     }
 }

@@ -29,6 +29,9 @@ impl RawSound {
     pub fn as_ptr(&mut self) -> *mut LonoCSound {
         self.0
     }
+    pub fn as_const_ptr(&self) -> *const LonoCSound {
+        self.0
+    }
 }
 
 unsafe extern "C" {

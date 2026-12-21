@@ -26,18 +26,15 @@ impl Lono {
     /// The volume may be between `0.0` (silence) and `1.0`.
     /// [`Lono`] has more information about the volume.
     pub fn set_group_volume(&mut self, group: GroupIndex, volume: f32) -> LonoResult<()> {
-        let result = unsafe { lonoc_set_volume_of_group(self.get_group_ptr(group)?, volume) };
-        check(result)
+        check(unsafe { lonoc_set_volume_of_group(self.get_group_ptr(group)?, volume) })
     }
     /// Get the current group volume.
     ///
     /// The returned value will be between `0.0` (silence) and `1.0`.
     /// [`Lono`] has more information about the volume.
     pub fn get_group_volume(&self, group: GroupIndex) -> LonoResult<f32> {
-        let mut volume: f32 = 0.0f32;
-        let result =
-            unsafe { lonoc_get_volume_of_group(self.get_group_const_ptr(group)?, &mut volume) };
-        check(result)?;
+        let mut volume = 0.0;
+        check(unsafe { lonoc_get_volume_of_group(self.get_group_const_ptr(group)?, &mut volume) })?;
         Ok(volume)
     }
     pub(crate) fn get_group_ptr(&mut self, group: GroupIndex) -> LonoResult<*mut LonoCGroup> {
