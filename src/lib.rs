@@ -102,9 +102,7 @@ pub struct Lono {
 /// Get all playback devices of the system via [`LonoBuilder::get_devices()`].
 /// See [`LonoDevice`] for more information.
 ///
-/// Pass the appropriate `LonoDevice.device_id` to [`LonoBuilder::build()`].
-///
-/// Call [`LonoBuilder::build()`] afterward to get the [`Lono`] instance.
+/// Pass the appropriate `LonoDevice.device_id` to [`LonoBuilder::build()`] afterward.
 #[non_exhaustive]
 pub struct LonoBuilder {
     raw: RawLono,
@@ -146,7 +144,7 @@ impl LonoBuilder {
     /// You will not need the returned value after creating [`Lono`].
     #[expect(
         clippy::multiple_unsafe_ops_per_block,
-        reason = "creating the devices vec needs to steps."
+        reason = "creating the devices vec needs two steps."
     )]
     pub fn get_devices(&mut self) -> LonoResult<Vec<LonoDevice>> {
         let mut ptr: *mut LonoCDevice = std::ptr::null_mut();
@@ -259,7 +257,7 @@ impl Lono {
     /// All sounds still attached to this group will also be removed.
     ///
     /// Does not care if the Index exists. If it doesn't, nothing happens.
-    pub fn force_group_remove(&mut self, group_id: GroupIndex) {
+    pub fn group_force_remove(&mut self, group_id: GroupIndex) {
         if !self.groups.contains_key(group_id.as_idx()) {
             return;
         }

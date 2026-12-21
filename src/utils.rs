@@ -1,4 +1,4 @@
-use std::ffi::c_int;
+use std::{ffi::c_int, time::Duration};
 
 use nemesis::NemesisError;
 
@@ -24,4 +24,8 @@ pub fn check(result: c_int) -> LonoResult<()> {
         14 => Err(NemesisError::new(name, "Uninitialised parameter")),
         _ => Err(NemesisError::new(name, "Unknown error code")),
     }
+}
+
+pub fn dur_to_ms(dur: Duration) -> LonoResult<u64> {
+    u64::try_from(dur.as_millis()).map_err(|err| NemesisError::new("Lono error", err))
 }

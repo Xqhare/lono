@@ -15,7 +15,7 @@ use crate::{
         lonoc_set_loop_sound, lonoc_set_volume_of_sound, lonoc_start_in_milliseconds_sound,
         lonoc_start_sound, lonoc_stop_in_milliseconds_sound, lonoc_stop_sound, lonoc_unloop_sound,
     },
-    utils::check,
+    utils::{check, dur_to_ms},
 };
 
 pub struct Sound {
@@ -156,26 +156,22 @@ impl Lono {
         volume_end: f32,
         fade_length: Duration,
     ) -> LonoResult<()> {
-        let fade_length_milliseconds = u64::try_from(fade_length.as_millis())
-            .map_err(|err| NemesisError::new("Lono error", err))?;
         check(unsafe {
             lonoc_fade_in_sound(
                 self.get_sound_ptr(sound)?,
                 volume_start,
                 volume_end,
-                fade_length_milliseconds,
+                dur_to_ms(fade_length)?,
             )
         })
     }
     /// Set a sound to fade out over its final N ms.
     pub fn sound_fade_out(&mut self, sound: SoundIndex, fade_length: Duration) -> LonoResult<()> {
-        let fade_length_milliseconds = u64::try_from(fade_length.as_millis())
-            .map_err(|err| NemesisError::new("Lono error", err))?;
         check(unsafe {
             lonoc_fade_out_sound(
                 self.raw.as_ptr(),
                 self.get_sound_ptr(sound)?,
-                fade_length_milliseconds,
+                dur_to_ms(fade_length)?,
             )
         })
     }
@@ -185,10 +181,8 @@ impl Lono {
         sound: SoundIndex,
         fade_length: Duration,
     ) -> LonoResult<()> {
-        let fade_length_milliseconds = u64::try_from(fade_length.as_millis())
-            .map_err(|err| NemesisError::new("Lono error", err))?;
         check(unsafe {
-            lonoc_fade_out_and_stop_sound(self.get_sound_ptr(sound)?, fade_length_milliseconds)
+            lonoc_fade_out_and_stop_sound(self.get_sound_ptr(sound)?, dur_to_ms(fade_length)?)
         })
     }
     /// Crossfade two sounds into each other.
@@ -201,42 +195,40 @@ impl Lono {
         if current_sound == next_sound {
             return Err(new_lono_error("Cannot crossfade a sound with itself!"));
         }
-        let fade_length_milliseconds = u64::try_from(fade_length.as_millis())
-            .map_err(|err| NemesisError::new("Lono error", err))?;
         check(unsafe {
             lonoc_crossfade_sound(
                 self.raw.as_ptr(),
                 self.get_sound_ptr(current_sound)?,
                 self.get_sound_ptr(next_sound)?,
-                fade_length_milliseconds,
+                dur_to_ms(fade_length)?,
             )
         })
     }
     /// Schedule a sound to start in the future
-    pub fn sound_start_in_milliseconds(
+    pub fn sound_start_in_future(
         &mut self,
         sound: SoundIndex,
-        milliseconds_until_start: u64,
+        time_until_start: Duration,
     ) -> LonoResult<()> {
         check(unsafe {
             lonoc_start_in_milliseconds_sound(
                 self.raw.as_ptr(),
                 self.get_sound_ptr(sound)?,
-                milliseconds_until_start,
+                dur_to_ms(time_until_start)?,
             )
         })
     }
     /// Schedule a sound to stop in the future
-    pub fn sound_stop_in_milliseconds(
+    pub fn sound_stop_in_future(
         &mut self,
         sound: SoundIndex,
-        milliseconds_until_stop: u64,
+        time_until_stop: Duration,
     ) -> LonoResult<()> {
         check(unsafe {
             lonoc_stop_in_milliseconds_sound(
                 self.raw.as_ptr(),
                 self.get_sound_ptr(sound)?,
-                milliseconds_until_stop,
+                dur_to_ms(time_until_stop)?,
             )
         })
     }
