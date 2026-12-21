@@ -10,10 +10,17 @@ pub enum LonoError {
     Io(std::io::Error),
 }
 
-pub fn new_lono_error<S>(msg: S) -> NemesisError where S: AsRef<str> {
+pub fn new_lono_error<S>(msg: S) -> NemesisError
+where
+    S: AsRef<str>,
+{
     NemesisError::new("Lono error", msg.as_ref())
 }
 
+#[expect(
+    clippy::match_wildcard_for_single_variants,
+    reason = "Cover future expansion of types"
+)]
 impl std::error::Error for LonoError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
