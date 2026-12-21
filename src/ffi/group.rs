@@ -12,6 +12,24 @@ pub struct LonoCGroup {
     _marker: PhantomData<(*mut u8, PhantomPinned)>,
 }
 
+pub struct RawGroup(*mut LonoCGroup);
+impl Drop for RawGroup {
+    fn drop(&mut self) {
+        unsafe {
+            lonoc_drop_group(self.0);
+        }
+    }
+}
+
+impl RawGroup {
+    pub fn new(ptr: *mut LonoCGroup) -> RawGroup {
+        RawGroup(ptr)
+    }
+    pub fn as_ptr(&mut self) -> *mut LonoCGroup {
+        self.0
+    }
+}
+
 unsafe extern "C" {
     pub fn lonoc_drop_group(group: *mut LonoCGroup);
     /// `group` must be freed manually via `lonoc_drop_group`

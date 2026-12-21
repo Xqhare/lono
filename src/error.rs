@@ -10,6 +10,10 @@ pub enum LonoError {
     Io(std::io::Error),
 }
 
+pub fn new_lono_error<S: AsRef<str>>(msg: S) -> NemesisError {
+    NemesisError::new("Lono error", msg.as_ref())
+}
+
 impl std::error::Error for LonoError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {

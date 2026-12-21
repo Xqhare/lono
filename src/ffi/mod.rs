@@ -31,6 +31,14 @@ pub struct LonoC {
     _marker: PhantomData<(*mut u8, PhantomPinned)>,
 }
 
+impl Drop for LonoC {
+    fn drop(&mut self) {
+        unsafe {
+            lonoc_drop(self);
+        }
+    }
+}
+
 #[repr(C)]
 pub struct LonoCDevice {
     pub device_id: u32,

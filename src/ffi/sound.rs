@@ -13,6 +13,24 @@ pub struct LonoCSound {
     _marker: PhantomData<(*mut u8, PhantomPinned)>,
 }
 
+pub struct RawSound(*mut LonoCSound);
+impl Drop for RawSound {
+    fn drop(&mut self) {
+        unsafe {
+            lonoc_drop_sound(self.0);
+        }
+    }
+}
+
+impl RawSound {
+    pub fn new(ptr: *mut LonoCSound) -> RawSound {
+        RawSound(ptr)
+    }
+    pub fn as_ptr(&mut self) -> *mut LonoCSound {
+        self.0
+    }
+}
+
 unsafe extern "C" {
     pub fn lonoc_drop_sound(sound: *mut LonoCSound);
     /// `group` may be `NULL` for no group
