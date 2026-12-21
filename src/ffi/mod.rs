@@ -9,20 +9,6 @@ use core::marker::{PhantomData, PhantomPinned};
 pub mod group;
 pub mod sound;
 
-// TODO: Consider: Add a function to lonoc, exposing the `LONOC_MAX_DEVICE_NAME_LEN` const -> Add a simple test to ensure the below number is correct.
-//
-// Also: Maybe that can be pushed to compile time?
-//
-// `const uint32_t lonoc_max_device_name_len() {
-//      return LONOC_MAX_DEVICE_NAME_LEN; // <- May be a size_t? unsure
-// }`
-//
-// Well:
-// `main.c:5:1: warning: type qualifiers ignored on function return type [-Wignored-qualifiers]
-//     5 | const int funny() {
-//       | ^~~~~
-// `
-//
 pub const LONOC_MAX_DEVICE_NAME_LEN: usize = 256;
 
 #[repr(C)]
@@ -31,11 +17,25 @@ pub struct LonoC {
     _marker: PhantomData<(*mut u8, PhantomPinned)>,
 }
 
-impl Drop for LonoC {
+pub struct RawLono(*mut LonoC);
+
+impl Drop for RawLono {
     fn drop(&mut self) {
         unsafe {
-            lonoc_drop(self);
+            lonoc_drop(self.0);
         }
+    }
+}
+
+impl RawLono {
+    pub fn new(ptr: *mut LonoC) -> RawLono {
+        RawLono(ptr)
+    }
+    pub fn as_ptr(&mut self) -> *mut LonoC {
+        self.0
+    }
+    pub fn as_const_ptr(&self) -> *const LonoC {
+        self.0
     }
 }
 
@@ -62,4 +62,19 @@ unsafe extern "C" {
     /// `lonoc` must be freed manually via `lonoc_drop`
     pub fn lonoc_create(lonoc: *mut *mut LonoC) -> c_int;
     pub fn lonoc_sys_default_init(lonoc: *mut *mut LonoC) -> c_int;
+    #[expect(
+        clippy::allow_attributes,
+        reason = "expect doesnt work on the line below"
+    )]
+    #[allow(
+        dead_code,
+        reason = "Used only in the test `device_name_eq_across_c_and_rust`"
+    )]
+    pub fn lonoc_max_device_name_len() -> usize;
+}
+
+#[test]
+fn device_name_eq_across_c_and_rust() {
+    let c_length = unsafe { lonoc_max_device_name_len() };
+    assert_eq!(c_length, LONOC_MAX_DEVICE_NAME_LEN)
 }

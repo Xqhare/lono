@@ -43,10 +43,10 @@ use nemesis::{NemesisError, NemesisResultExt};
 use crate::{
     error::{LonoResult, new_lono_error},
     ffi::{
-        LonoC, LonoCDevice,
+        LonoC, LonoCDevice, RawLono,
         group::{LonoCGroup, RawGroup, lonoc_create_group},
-        lonoc_all_devices, lonoc_attach_device, lonoc_create, lonoc_devices_drop, lonoc_drop,
-        lonoc_sys_default_init,
+        lonoc_all_devices, lonoc_attach_device, lonoc_create, lonoc_devices_drop,
+        lonoc_get_master_volume, lonoc_set_master_volume, lonoc_sys_default_init,
         sound::{LonoCSound, RawSound, lonoc_copy_sound, lonoc_create_sound},
     },
     sound::Sound,
@@ -58,26 +58,28 @@ mod sound;
 mod utils;
 
 /// The index of a `Sound` in `Lono`
-pub type SoundIndex = SlotMapIndex;
-/// The index of a `Group` in `Lono`
-pub type GroupIndex = SlotMapIndex;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SoundIndex(SlotMapIndex);
 
-struct RawLono(*mut LonoC);
-
-impl Drop for RawLono {
-    fn drop(&mut self) {
-        unsafe {
-            lonoc_drop(self.0);
-        }
+impl SoundIndex {
+    pub(crate) fn as_idx(self) -> SlotMapIndex {
+        self.0
+    }
+    pub(crate) fn new(idx: SlotMapIndex) -> SoundIndex {
+        SoundIndex(idx)
     }
 }
 
-impl RawLono {
-    pub fn new(ptr: *mut LonoC) -> RawLono {
-        RawLono(ptr)
-    }
-    pub fn as_ptr(&mut self) -> *mut LonoC {
+/// The index of a `Group` in `Lono`
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct GroupIndex(SlotMapIndex);
+
+impl GroupIndex {
+    pub(crate) fn as_idx(self) -> SlotMapIndex {
         self.0
+    }
+    pub(crate) fn new(idx: SlotMapIndex) -> GroupIndex {
+        GroupIndex(idx)
     }
 }
 
@@ -121,7 +123,6 @@ pub struct Lono {
 /// Call [`LonoBuilder::build()`] afterward to get the [`Lono`] instance.
 pub struct LonoBuilder {
     raw: RawLono,
-    device_added: bool,
 }
 
 /// Struct containing all information about a single system audio playback device.
@@ -150,7 +151,6 @@ impl LonoBuilder {
         check(result)?;
         Ok(LonoBuilder {
             raw: RawLono::new(lonoc_ptr),
-            device_added: false,
         })
     }
     /// Get all audio playback devices on the system.
@@ -161,7 +161,7 @@ impl LonoBuilder {
     pub fn get_devices(&mut self) -> LonoResult<Vec<LonoDevice>> {
         let mut ptr: *mut LonoCDevice = std::ptr::null_mut();
         let mut count: u32 = 0;
-        let res = unsafe { lonoc_all_devices(self.raw.0, &mut ptr, &mut count) };
+        let res = unsafe { lonoc_all_devices(self.raw.as_ptr(), &mut ptr, &mut count) };
         check(res)?;
 
         let devices: Vec<LonoDevice> = unsafe {
@@ -181,32 +181,23 @@ impl LonoBuilder {
 
         Ok(devices)
     }
-    /// Add an audio playback device.
+    /// Finalise the [`Lono`] instance by defining the audio playback device.
     ///
     /// Use the `device_id` contained in the [`LonoDevice`] obtained from
     /// [`LonoBuilder::get_devices()`].
     ///
-    /// If you want to automatically use the system default, use [`Lono::new()`] instead of the
-    /// builder pattern.
-    pub fn add_device(&mut self, device_id: u32) -> LonoResult<()> {
-        let result = unsafe { lonoc_attach_device(self.raw.as_ptr(), &device_id) };
+    /// If you want to automatically use the system default set `device_id` to `None`, and consider using [`Lono::new()`] instead.
+    pub fn build(mut self, device_id: Option<u32>) -> LonoResult<Lono> {
+        let id_ptr = device_id
+            .as_ref()
+            .map_or(std::ptr::null(), |id| id as *const u32);
+        let result = unsafe { lonoc_attach_device(self.raw.as_ptr(), id_ptr) };
         check(result)?;
-        self.device_added = true;
-        Ok(())
-    }
-    /// Finalise the [`Lono`] instance.
-    ///
-    /// Will error if [`LonoBuilder::add_device()`] was not called before!
-    pub fn build(self) -> LonoResult<Lono> {
-        if self.device_added {
-            Ok(Lono {
-                sounds: SlotMap::new(),
-                groups: SlotMap::new(),
-                raw: self.raw,
-            })
-        } else {
-            Err(new_lono_error("No audio playback device added!"))
-        }
+        Ok(Lono {
+            sounds: SlotMap::new(),
+            groups: SlotMap::new(),
+            raw: self.raw,
+        })
     }
 }
 
@@ -217,7 +208,7 @@ impl Lono {
         let result = unsafe { lonoc_sys_default_init(&mut lonoc_ptr) };
         check(result)?;
         Ok(Lono {
-            raw: RawLono(lonoc_ptr),
+            raw: RawLono::new(lonoc_ptr),
             groups: SlotMap::new(),
             sounds: SlotMap::new(),
         })
@@ -248,7 +239,7 @@ impl Lono {
         let mut group: *mut LonoCGroup = std::ptr::null_mut();
         let result = unsafe { lonoc_create_group(self.raw.as_ptr(), &mut group) };
         check(result)?;
-        Ok(self.groups.insert(RawGroup::new(group)))
+        Ok(GroupIndex::new(self.groups.insert(RawGroup::new(group))))
     }
     /// Removes a Group.
     ///
@@ -271,7 +262,7 @@ impl Lono {
                 "Cannot remove group, sounds associated with it still exist.",
             ))
         } else {
-            let _ = self.groups.remove(group_id);
+            let _ = self.groups.remove(group_id.as_idx());
             Ok(())
         }
     }
@@ -281,7 +272,7 @@ impl Lono {
     ///
     /// Does not care if the Index exists. If it doesn't, nothing happens.
     pub fn force_group_remove(&mut self, group_id: GroupIndex) {
-        if !self.groups.contains_key(group_id) {
+        if !self.groups.contains_key(group_id.as_idx()) {
             return;
         }
         for s_idx in self
@@ -296,16 +287,16 @@ impl Lono {
                     None
                 }
             })
-            .collect::<Vec<GroupIndex>>()
+            .collect::<Vec<SlotMapIndex>>()
         {
             let _ = self.sounds.remove(s_idx);
         }
-        let _ = self.groups.remove(group_id);
+        let _ = self.groups.remove(group_id.as_idx());
     }
     /// Checks if the index still exists.
     /// Helpful for debugging, and if you are removing groups often.
     pub fn group_exists(&self, group: GroupIndex) -> bool {
-        self.groups.contains_key(group)
+        self.groups.contains_key(group.as_idx())
     }
     /// Create a new sound.
     ///
@@ -343,12 +334,15 @@ impl Lono {
         .map_err(|err| NemesisError::new("Lono error", err))
         .add_ctx("Cannot convert file path into a valid 'C string'!")?;
         let mut sound: *mut LonoCSound = std::ptr::null_mut();
-        let group_ptr = if let Some(group_idx) = sound_group
-            && let Some(group) = self.groups.get_mut(group_idx)
-        {
-            group.as_ptr()
-        } else {
-            std::ptr::null_mut()
+        let group_ptr = match sound_group {
+            None => std::ptr::null_mut(),
+            Some(idx) => self
+                .groups
+                .get_mut(idx.as_idx())
+                .ok_or_else(|| {
+                    new_lono_error("Invalid 'GroupIndex'. The group was probably removed earlier.")
+                })?
+                .as_ptr(),
         };
         let result = unsafe {
             lonoc_create_sound(
@@ -360,9 +354,11 @@ impl Lono {
             )
         };
         check(result)?;
-        Ok(self
-            .sounds
-            .insert(Sound::new(RawSound::new(sound), sound_group, streamed)))
+        Ok(SoundIndex::new(self.sounds.insert(Sound::new(
+            RawSound::new(sound),
+            sound_group,
+            streamed,
+        ))))
     }
     /// Copy an existing sound.
     ///
@@ -385,7 +381,7 @@ impl Lono {
         sound_group: Option<GroupIndex>,
         pre_decode: bool,
     ) -> LonoResult<SoundIndex> {
-        let base_sound = if let Some(sound) = self.sounds.get_mut(base_sound) {
+        let base_sound = if let Some(sound) = self.sounds.get_mut(base_sound.as_idx()) {
             sound
         } else {
             return Err(new_lono_error(
@@ -396,12 +392,15 @@ impl Lono {
             return Err(new_lono_error("Cannot copy a streamed sound!"));
         }
         let mut sound: *mut LonoCSound = std::ptr::null_mut();
-        let group_ptr = if let Some(group_idx) = sound_group
-            && let Some(group) = self.groups.get_mut(group_idx)
-        {
-            group.as_ptr()
-        } else {
-            std::ptr::null_mut()
+        let group_ptr = match sound_group {
+            None => std::ptr::null_mut(),
+            Some(idx) => self
+                .groups
+                .get_mut(idx.as_idx())
+                .ok_or_else(|| {
+                    new_lono_error("Invalid 'GroupIndex'. The group was probably removed earlier.")
+                })?
+                .as_ptr(),
         };
         let result = unsafe {
             lonoc_copy_sound(
@@ -413,19 +412,37 @@ impl Lono {
             )
         };
         check(result)?;
-        Ok(self
-            .sounds
-            .insert(Sound::new(RawSound::new(sound), sound_group, false)))
+        Ok(SoundIndex::new(self.sounds.insert(Sound::new(
+            RawSound::new(sound),
+            sound_group,
+            false,
+        ))))
     }
     /// Removes a sound.
     ///
     /// Does not care if the Index exists. If it doesn't, nothing happens.
     pub fn sound_remove(&mut self, sound: SoundIndex) {
-        self.sounds.remove(sound);
+        let _ = self.sounds.remove(sound.as_idx());
     }
     /// Checks if the index still exists.
     /// Helpful for debugging, and if you are removing sounds often.
     pub fn sound_exists(&self, sound: SoundIndex) -> bool {
-        self.sounds.contains_key(sound)
+        self.sounds.contains_key(sound.as_idx())
+    }
+    /// Set the master volume.
+    ///
+    /// [`Lono`] has more information about the volume.
+    pub fn set_master_volume(&mut self, volume: f32) -> LonoResult<()> {
+        let result = unsafe { lonoc_set_master_volume(self.raw.as_ptr(), volume) };
+        check(result)
+    }
+    /// Get the master volume.
+    ///
+    /// [`Lono`] has more information about the volume.
+    pub fn get_master_volume(&self) -> LonoResult<f32> {
+        let mut volume: f32 = 0.0f32;
+        let result = unsafe { lonoc_get_master_volume(self.raw.as_const_ptr(), &mut volume) };
+        check(result)?;
+        Ok(volume)
     }
 }

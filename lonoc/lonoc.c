@@ -9,6 +9,8 @@
 _Static_assert(LONOC_MAX_DEVICE_NAME_LEN == MA_MAX_DEVICE_NAME_LENGTH + 1,
                "LONOC_MAX_DEVICE_NAME_LEN must match miniaudio!");
 
+size_t lonoc_max_device_name_len(void) { return LONOC_MAX_DEVICE_NAME_LEN; }
+
 // Internal init function.
 //
 // Used during first init stage to load the devices cache into `lonoc`.

@@ -4,6 +4,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdlib.h>
 
 #define LONOC_MAX_DEVICE_NAME_LEN   256
 
@@ -35,6 +36,10 @@ typedef struct LonoCDevice {
     char     name[LONOC_MAX_DEVICE_NAME_LEN];
 } LonoCDevice;
 
+// Returns the maximum device name length.
+//
+// Used for testing and ensuring the same length across both the rust and C sides.
+size_t lonoc_max_device_name_len(void);
 // Uninitialise and free all memory held by a `LonoCGroup`
 //
 // # Arguments
