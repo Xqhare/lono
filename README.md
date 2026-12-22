@@ -68,6 +68,31 @@ Because `Lono` opens a real OS audio playback device, rustdoc examples are marke
 cargo run --example lono
 ```
 
+### Custom Playback Device
+
+`Lono` can be told which playback device it should use.
+
+Some important notes:
+
+1. Device ID's may change between runs. (The ID is just the order the system reports all devices.)
+2. After initialising `Lono` you cannot change the playback device of that `Lono` instance.
+
+#### Persisting a User Defined Playback Device
+
+Store the `name` of the chosen device, iterate through the devices and use the id of the device with a matching `name`.
+
+A device name *can* change between runs (e.g. a software update to the playback device itself updating its reporting name), but is unlikely enough to be considered an edge-case (and handled the same way a missing device must be).
+
+If no device can be found, it is highly likely that the user has disconnected the playback device from the system. Providing a fallback to the system default is advisable.
+
+#### Changing the Playback Device
+
+Sounds and groups are part of the `Lono` instance they are created in and cannot be moved into a new instance.
+
+If you want to change the playback device, construct a new `Lono` instance (using the chosen device), recreate all needed sounds and groups on the new instance, and replace your old instance with the new one.
+
+This may be computationally expensive if not handled carefully.
+
 ## Backend
 
 `Lono` uses the C library `miniaudio` as its backend.

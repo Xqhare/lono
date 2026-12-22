@@ -71,7 +71,7 @@ pub use crate::{error::LonoResult, group::GroupIndex, sound::SoundIndex};
 /// All playback, group, sound, and volume functionality is exposed as methods on [`Lono`].
 ///
 /// Use [`Lono::new()`] to attach directly to the system default playback device, or
-/// [`Lono::new_custom()`] (via [`LonoBuilder`]) to inspect and select a specific playback device.
+/// [`Lono::new_custom()`] (returns [`LonoBuilder`]) to inspect and select a specific playback device.
 ///
 /// # Volume
 ///
@@ -81,8 +81,9 @@ pub use crate::{error::LonoResult, group::GroupIndex, sound::SoundIndex};
 /// 2. Group volume ([`Lono::set_group_volume()`])
 /// 3. Sound volume ([`Lono::set_sound_volume()`])
 ///
-/// Each tier can be adjusted independently. Note that the final audible output is still affected
-/// by user OS mixer settings, other audio software, and hardware volume controls.
+/// Each tier can be adjusted independently.
+///
+/// Note that the final audible output is still affected by user OS mixer settings, other audio software, and hardware volume controls.
 ///
 /// # Thread Safety
 ///
@@ -108,9 +109,10 @@ pub struct Lono {
 
 /// Builder for constructing a [`Lono`] instance attached to a chosen playback device.
 ///
-/// Constructed via [`Lono::new_custom()`] (or [`LonoBuilder::new()`]). Call
-/// [`LonoBuilder::get_devices()`] to enumerate available [`LonoDevice`] entries, then pass the
-/// selected `device_id` (or `None` for the system default) to [`LonoBuilder::build()`].
+/// Constructed via [`Lono::new_custom()`] (or [`LonoBuilder::new()`]).
+///
+/// Call [`LonoBuilder::get_devices()`] to enumerate available [`LonoDevice`] entries,
+/// then pass the selected `device_id` (or `None` for the system default) to [`LonoBuilder::build()`].
 ///
 /// # Example
 ///
@@ -135,17 +137,24 @@ pub struct LonoBuilder {
 #[derive(Debug, Clone)]
 pub struct LonoDevice {
     /// Device identifier to pass to [`LonoBuilder::build()`].
+    ///
+    /// This id is not guaranteed to stay the same for the same device over subsequent runs
+    /// (the `name` of the device will however!).
+    /// E.g.: The system default device may have been `id=0`; but after a system restart it changed to `id=1`.
     pub device_id: u32,
     /// `true` if this device is currently configured as the system default playback device.
     pub is_default: bool,
     /// Display-ready name of the playback device.
+    ///
+    /// In most cases this name will *not* change between runs, and can be used to store, and later load by matching, a specific device.
+    /// Also note that disconnected device are not reported at all.
     pub name: String,
 }
 
 impl LonoBuilder {
     /// Creates a new [`LonoBuilder`] backed by a fresh `miniaudio` context.
     ///
-    /// Prefer calling [`Lono::new_custom()`] as the primary entry point.
+    /// Consider calling [`Lono::new_custom()`] as the primary entry point.
     ///
     /// # Returns
     ///
@@ -463,7 +472,8 @@ impl Lono {
     ///
     /// Set `streamed` to `false` to pre-decode short sound effects into memory (allowing cheap
     /// overlapping copies via [`Lono::sound_copy()`]), or `true` to stream long tracks from disk.
-    /// Streamed sounds cannot be copied with [`Lono::sound_copy()`].
+    /// Streamed sounds cannot be copied with [`Lono::sound_copy()`], create a new sound to
+    /// play streamed sounds concurrently.
     ///
     /// # Arguments
     ///
