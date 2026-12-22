@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use athena::slot_map::SlotMapIndex;
-use nemesis::NemesisError;
 
 use crate::{
     GroupIndex, Lono,
@@ -24,7 +23,10 @@ pub struct Sound {
     streamed: bool,
 }
 
-/// The index of a `Sound` in `Lono`
+/// Generational handle identifying a loaded sound inside [`Lono`].
+///
+/// Created by [`Lono::sound_create()`] or [`Lono::sound_copy()`]. This handle is cheap to `Copy`
+/// and prevents accidental aliasing if a sound is removed and a new sound later reuses the slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SoundIndex(SlotMapIndex);
 
@@ -57,7 +59,37 @@ impl Sound {
 }
 
 impl Lono {
-    /// Check if a sound is automatically resetting itself.
+    /// Checks whether automatic reset is enabled for a sound.
+    ///
+    /// When enabled (the default), restarting a previously played, stopped, or faded sound
+    /// automatically resets its scheduled start/stop times, fades, and playback cursor back to
+    /// frame `0`.
+    ///
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] to query.
+    ///
+    /// # Returns
+    ///
+    /// A [`LonoResult`] containing `true` if auto-reset is enabled, or `false` if manual reset is
+    /// active.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier, or if the C backend rejects
+    /// the handle.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let sfx = lono
+    ///     .sound_create("./examples/data/QuayMotionClip.mp3", false, None)
+    ///     .unwrap();
+    /// assert!(lono.is_sound_auto_resetting(sfx).unwrap());
+    /// ```
     pub fn is_sound_auto_resetting(&self, sound: SoundIndex) -> LonoResult<bool> {
         let mut bool = false;
         check(unsafe {
@@ -65,37 +97,225 @@ impl Lono {
         })?;
         Ok(bool)
     }
-    /// Turn on the automatic reset of a sound (default behaviour)
+    /// Enables automatic reset on replay for a sound (the default behaviour).
+    ///
+    /// With automatic reset enabled, calling [`Lono::sound_start()`],
+    /// [`Lono::sound_start_in_future()`], [`Lono::sound_fade_in()`], or
+    /// [`Lono::sound_crossfade()`] lazily resets stale stop/start schedules, fades, and cursor
+    /// position before playback begins.
+    ///
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] to configure.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let sfx = lono
+    ///     .sound_create("./examples/data/QuayMotionClip.mp3", false, None)
+    ///     .unwrap();
+    /// lono.sound_manual_reset(sfx).unwrap();
+    /// assert!(lono.sound_auto_reset(sfx).is_ok());
+    /// assert!(lono.is_sound_auto_resetting(sfx).unwrap());
+    /// ```
     pub fn sound_auto_reset(&mut self, sound: SoundIndex) -> LonoResult<()> {
         check(unsafe { lonoc_automatic_reset_sound(self.get_sound_ptr(sound)?) })
     }
-    /// Turn off the automatic reset of a sound
+    /// Disables automatic reset for a sound so it can be paused and resumed in place.
+    ///
+    /// When manual reset is active, stopping a sound preserves its playback cursor so a subsequent
+    /// [`Lono::sound_start()`] resumes from the same frame. Call [`Lono::sound_reset()`] manually
+    /// after scheduled stops or fades.
+    ///
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] to configure.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let track = lono
+    ///     .sound_create("./examples/data/cancan_by_xqhare.mp3", true, None)
+    ///     .unwrap();
+    /// assert!(lono.sound_manual_reset(track).is_ok());
+    /// assert!(!lono.is_sound_auto_resetting(track).unwrap());
+    /// ```
     pub fn sound_manual_reset(&mut self, sound: SoundIndex) -> LonoResult<()> {
         check(unsafe { lonoc_manual_reset_sound(self.get_sound_ptr(sound)?) })
     }
-    /// Check if a sound is playing right now
+    /// Checks whether a sound is currently playing.
+    ///
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] to query.
+    ///
+    /// # Returns
+    ///
+    /// A [`LonoResult`] containing `true` if the sound is currently playing, `false` otherwise.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let sfx = lono
+    ///     .sound_create("./examples/data/QuayMotionClip.mp3", false, None)
+    ///     .unwrap();
+    /// assert!(!lono.is_sound_playing(sfx).unwrap());
+    /// lono.sound_start(sfx).unwrap();
+    /// assert!(lono.is_sound_playing(sfx).unwrap());
+    /// ```
     pub fn is_sound_playing(&self, sound: SoundIndex) -> LonoResult<bool> {
         unsafe { Ok(lonoc_is_sound_playing(self.get_sound_const_ptr(sound)?)) }
     }
-    /// Check if a sound has reached its end
+    /// Checks whether a sound has reached the end of its audio data.
+    ///
+    /// Useful for reclaiming finished one-shot sound copies or checking completion when automatic
+    /// reset is disabled.
+    ///
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] to query.
+    ///
+    /// # Returns
+    ///
+    /// A [`LonoResult`] containing `true` if the sound has reached its end, `false` otherwise.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let sfx = lono
+    ///     .sound_create("./examples/data/QuayMotionClip.mp3", false, None)
+    ///     .unwrap();
+    /// assert!(!lono.is_sound_at_end(sfx).unwrap());
+    /// ```
     pub fn is_sound_at_end(&self, sound: SoundIndex) -> LonoResult<bool> {
         unsafe { Ok(lonoc_is_sound_at_end(self.get_sound_const_ptr(sound)?)) }
     }
-    /// Check if a sound is set to loop
+    /// Checks whether a sound is configured to loop continuously.
+    ///
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] to query.
+    ///
+    /// # Returns
+    ///
+    /// A [`LonoResult`] containing `true` if looping is enabled, `false` otherwise.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let track = lono
+    ///     .sound_create("./examples/data/cancan_by_xqhare.mp3", true, None)
+    ///     .unwrap();
+    /// assert!(!lono.is_sound_looping(track).unwrap());
+    /// lono.sound_loop(track).unwrap();
+    /// assert!(lono.is_sound_looping(track).unwrap());
+    /// ```
     pub fn is_sound_looping(&self, sound: SoundIndex) -> LonoResult<bool> {
         unsafe { Ok(lonoc_is_sound_looping(self.get_sound_const_ptr(sound)?)) }
     }
-    /// Set the current sound volume.
+    /// Sets the individual volume multiplier of a sound.
     ///
-    /// The volume may be between `0.0` (silence) and `1.0`.
-    /// [`Lono`] has more information about the volume.
+    /// This value is preserved across automatic resets. See [`Lono`] for details on the 3-tier
+    /// volume system.
+    ///
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] of the target sound.
+    /// * `volume` - Linear volume multiplier (`0.0` for silence, `1.0` for unity gain; values
+    ///   above `1.0` amplify).
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let sfx = lono
+    ///     .sound_create("./examples/data/QuayMotionClip.mp3", false, None)
+    ///     .unwrap();
+    /// assert!(lono.set_sound_volume(sfx, 0.6).is_ok());
+    /// ```
     pub fn set_sound_volume(&mut self, sound: SoundIndex, volume: f32) -> LonoResult<()> {
         check(unsafe { lonoc_set_volume_of_sound(self.get_sound_ptr(sound)?, volume) })
     }
-    /// Get the current sound volume.
+    /// Gets the current individual volume multiplier of a sound.
     ///
-    /// The volume may be between `0.0` (silence) and `1.0`.
-    /// [`Lono`] has more information about the volume.
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] of the target sound.
+    ///
+    /// # Returns
+    ///
+    /// A [`LonoResult`] containing the sound's current linear volume multiplier.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let sfx = lono
+    ///     .sound_create("./examples/data/QuayMotionClip.mp3", false, None)
+    ///     .unwrap();
+    /// lono.set_sound_volume(sfx, 0.4).unwrap();
+    /// let vol = lono.get_sound_volume(sfx).unwrap();
+    /// assert!((vol - 0.4).abs() < f32::EPSILON);
+    /// ```
     pub fn get_sound_volume(&self, sound: SoundIndex) -> LonoResult<f32> {
         let mut vol = 0.0;
         check(unsafe {
@@ -103,44 +323,267 @@ impl Lono {
         })?;
         Ok(vol)
     }
-    /// Seek to the start of a sound.
+    /// Seeks a sound's playback cursor back to frame `0`.
     ///
-    /// Works with playing and stopped sounds.
+    /// Works whether the sound is currently playing or stopped.
+    ///
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] to rewind.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier, or if `miniaudio` fails to
+    /// seek the underlying data source.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let sfx = lono
+    ///     .sound_create("./examples/data/QuayMotionClip.mp3", false, None)
+    ///     .unwrap();
+    /// lono.sound_start(sfx).unwrap();
+    /// assert!(lono.sound_seek_to_start(sfx).is_ok());
+    /// ```
     pub fn sound_seek_to_start(&mut self, sound: SoundIndex) -> LonoResult<()> {
         check(unsafe { lonoc_seek_to_start_of_sound(self.get_sound_ptr(sound)?) })
     }
-    /// Stop a sound playing.
+    /// Stops a currently playing sound immediately.
+    ///
+    /// If the sound is already stopped, this succeeds as a no-op. Stopping does not rewind the
+    /// cursor immediately; if auto-reset is enabled, the sound will rewind on the next
+    /// [`Lono::sound_start()`].
+    ///
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] to stop.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier, or if `miniaudio` fails to
+    /// stop the sound.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let sfx = lono
+    ///     .sound_create("./examples/data/QuayMotionClip.mp3", false, None)
+    ///     .unwrap();
+    /// lono.sound_start(sfx).unwrap();
+    /// assert!(lono.sound_stop(sfx).is_ok());
+    /// assert!(!lono.is_sound_playing(sfx).unwrap());
+    /// ```
     pub fn sound_stop(&mut self, sound: SoundIndex) -> LonoResult<()> {
         check(unsafe { lonoc_stop_sound(self.get_sound_ptr(sound)?) })
     }
-    /// Reset a sound.
+    /// Stops a sound and resets its scheduled start/stop times, fades, and cursor to frame `0`.
     ///
-    /// Only needed if automatic reset for a sound has been turned off.
+    /// Only needed manually when automatic reset has been turned off via
+    /// [`Lono::sound_manual_reset()`], or when you want to cancel a pending fade immediately.
+    /// Does not modify the sound's configured volume.
+    ///
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] to reset.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier, or if `miniaudio` fails to
+    /// stop or seek the sound.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let sfx = lono
+    ///     .sound_create("./examples/data/QuayMotionClip.mp3", false, None)
+    ///     .unwrap();
+    /// lono.sound_manual_reset(sfx).unwrap();
+    /// lono.sound_start(sfx).unwrap();
+    /// assert!(lono.sound_reset(sfx).is_ok());
+    /// assert!(!lono.is_sound_playing(sfx).unwrap());
+    /// ```
     pub fn sound_reset(&mut self, sound: SoundIndex) -> LonoResult<()> {
         check(unsafe { lonoc_reset_sound(self.get_sound_ptr(sound)?) })
     }
-    /// Start a sound.
+    /// Starts playing a sound immediately.
     ///
-    /// If automatic reset is turned off, and the sound was stopped during its playtime, it
-    /// will continue from where it left off.
+    /// If the sound is already playing, this succeeds as a no-op. If automatic reset is enabled
+    /// (the default) and the sound was previously played, stopped, or faded, it is lazily reset to
+    /// frame `0` before starting. If automatic reset is disabled, a stopped sound resumes from
+    /// where it left off.
+    ///
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] to start.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier, or if `miniaudio` fails to
+    /// reset or start the sound.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let sfx = lono
+    ///     .sound_create("./examples/data/QuayMotionClip.mp3", false, None)
+    ///     .unwrap();
+    /// assert!(lono.sound_start(sfx).is_ok());
+    /// assert!(lono.is_sound_playing(sfx).unwrap());
+    /// ```
     pub fn sound_start(&mut self, sound: SoundIndex) -> LonoResult<()> {
         check(unsafe { lonoc_start_sound(self.get_sound_ptr(sound)?) })
     }
-    /// Explicitly set if the sound should loop.
+    /// Explicitly enables or disables looping for a sound.
+    ///
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] to configure.
+    /// * `is_looping` - `true` to loop continuously, `false` to stop at the end of the file.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let track = lono
+    ///     .sound_create("./examples/data/cancan_by_xqhare.mp3", true, None)
+    ///     .unwrap();
+    /// assert!(lono.sound_set_looping(track, true).is_ok());
+    /// assert!(lono.is_sound_looping(track).unwrap());
+    /// ```
     pub fn sound_set_looping(&mut self, sound: SoundIndex, is_looping: bool) -> LonoResult<()> {
         check(unsafe { lonoc_set_loop_sound(self.get_sound_ptr(sound)?, is_looping) })
     }
-    /// Set a sound to loop
+    /// Enables continuous looping for a sound.
+    ///
+    /// Shorthand for `lono.sound_set_looping(sound, true)`.
+    ///
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] to loop.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let track = lono
+    ///     .sound_create("./examples/data/cancan_by_xqhare.mp3", true, None)
+    ///     .unwrap();
+    /// assert!(lono.sound_loop(track).is_ok());
+    /// assert!(lono.is_sound_looping(track).unwrap());
+    /// ```
     pub fn sound_loop(&mut self, sound: SoundIndex) -> LonoResult<()> {
         check(unsafe { lonoc_loop_sound(self.get_sound_ptr(sound)?) })
     }
-    /// Set a sound to not loop
+    /// Disables looping for a sound (the default behaviour).
+    ///
+    /// Shorthand for `lono.sound_set_looping(sound, false)`.
+    ///
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] to stop looping.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let track = lono
+    ///     .sound_create("./examples/data/cancan_by_xqhare.mp3", true, None)
+    ///     .unwrap();
+    /// lono.sound_loop(track).unwrap();
+    /// assert!(lono.sound_unloop(track).is_ok());
+    /// assert!(!lono.is_sound_looping(track).unwrap());
+    /// ```
     pub fn sound_unloop(&mut self, sound: SoundIndex) -> LonoResult<()> {
         check(unsafe { lonoc_unloop_sound(self.get_sound_ptr(sound)?) })
     }
-    /// Get the rest playtime of the sound.
+    /// Returns the remaining playback time of a currently playing sound in seconds.
     ///
-    /// The returned float is in seconds, and accurate to ~10ms
+    /// Accurate to approximately 10 ms.
+    ///
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] of a currently playing sound.
+    ///
+    /// # Returns
+    ///
+    /// A [`LonoResult`] containing the remaining playtime in seconds (`f32`).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier, the sound is not currently
+    /// playing, or `miniaudio` fails to query the sound's cursor or total length.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let track = lono
+    ///     .sound_create("./examples/data/cancan_by_xqhare.mp3", true, None)
+    ///     .unwrap();
+    /// lono.sound_start(track).unwrap();
+    /// let remaining = lono.sound_rest_playtime(track).unwrap();
+    /// assert!(remaining >= 0.0);
+    /// ```
     pub fn sound_rest_playtime(&self, sound: SoundIndex) -> LonoResult<f32> {
         let mut rest = 0.0;
         check(unsafe {
@@ -148,7 +591,42 @@ impl Lono {
         })?;
         Ok(rest)
     }
-    /// Set a sound to be faded in when started.
+    /// Configures a volume fade-in ramp on a sound without starting playback.
+    ///
+    /// Call [`Lono::sound_start()`] afterward to begin playing with the fade. If the sound is
+    /// stopped and automatic reset is enabled, any stale stop/fade state is cleared before the new
+    /// fade-in is applied.
+    ///
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] to fade in.
+    /// * `volume_start` - Starting fade multiplier (typically `0.0`, or `-1.0` to start from the
+    ///   current fade level).
+    /// * `volume_end` - Ending fade multiplier (typically `1.0`).
+    /// * `fade_length` - Duration of the fade-in ramp.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier, `fade_length` exceeds
+    /// `u64::MAX` milliseconds, or an automatic reset fails in `miniaudio`.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use std::time::Duration;
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let track = lono
+    ///     .sound_create("./examples/data/cancan_by_xqhare.mp3", true, None)
+    ///     .unwrap();
+    /// assert!(lono.sound_fade_in(track, 0.0, 1.0, Duration::from_secs(2)).is_ok());
+    /// assert!(lono.sound_start(track).is_ok());
+    /// ```
     pub fn sound_fade_in(
         &mut self,
         sound: SoundIndex,
@@ -165,7 +643,39 @@ impl Lono {
             )
         })
     }
-    /// Set a sound to fade out over its final N ms.
+    /// Schedules a playing sound to fade out over its final `fade_length` before stopping.
+    ///
+    /// Playback continues at normal volume until `fade_length` before the end of the file, then
+    /// smoothly ramps down to silence and stops.
+    ///
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] of a currently playing sound.
+    /// * `fade_length` - Duration of the fade-out ramp at the end of the track.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier, the sound is not currently
+    /// playing, `fade_length` exceeds `u64::MAX` milliseconds, or `miniaudio` fails to query the
+    /// sound's remaining playtime.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use std::time::Duration;
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let track = lono
+    ///     .sound_create("./examples/data/cancan_by_xqhare.mp3", true, None)
+    ///     .unwrap();
+    /// lono.sound_start(track).unwrap();
+    /// assert!(lono.sound_fade_out(track, Duration::from_secs(2)).is_ok());
+    /// ```
     pub fn sound_fade_out(&mut self, sound: SoundIndex, fade_length: Duration) -> LonoResult<()> {
         check(unsafe {
             lonoc_fade_out_sound(
@@ -175,7 +685,35 @@ impl Lono {
             )
         })
     }
-    /// Set a sound to fade out and stop right now.
+    /// Immediately begins fading out a sound and stops it once the fade completes.
+    ///
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] to fade out and stop.
+    /// * `fade_length` - Duration of the fade-out ramp before stopping.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier, `fade_length` exceeds
+    /// `u64::MAX` milliseconds, or `miniaudio` fails to schedule the fade-out stop.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use std::time::Duration;
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let track = lono
+    ///     .sound_create("./examples/data/cancan_by_xqhare.mp3", true, None)
+    ///     .unwrap();
+    /// lono.sound_start(track).unwrap();
+    /// assert!(lono.sound_fade_out_and_stop(track, Duration::from_secs(1)).is_ok());
+    /// ```
     pub fn sound_fade_out_and_stop(
         &mut self,
         sound: SoundIndex,
@@ -185,7 +723,44 @@ impl Lono {
             lonoc_fade_out_and_stop_sound(self.get_sound_ptr(sound)?, dur_to_ms(fade_length)?)
         })
     }
-    /// Crossfade two sounds into each other.
+    /// Crossfades from `current_sound` into `next_sound` over `fade_length`.
+    ///
+    /// `current_sound` immediately begins fading out to a stop while `next_sound` simultaneously
+    /// fades in from `0.0` to `1.0` and starts playing. If automatic reset is enabled on
+    /// `next_sound`, it is reset before starting.
+    ///
+    /// # Arguments
+    ///
+    /// * `current_sound` - The [`SoundIndex`] currently playing to fade out.
+    /// * `next_sound` - A distinct [`SoundIndex`] to fade in and start.
+    /// * `fade_length` - Duration of the overlapping crossfade.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `current_sound == next_sound`, either [`SoundIndex`] is invalid or was
+    /// removed earlier, `fade_length` exceeds `u64::MAX` milliseconds, or `miniaudio` fails to
+    /// fade, reset, or start either sound.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use std::time::Duration;
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let track_a = lono
+    ///     .sound_create("./examples/data/cancan_by_xqhare.mp3", true, None)
+    ///     .unwrap();
+    /// let track_b = lono
+    ///     .sound_create("./examples/data/latenight_by_xqhare.mp3", true, None)
+    ///     .unwrap();
+    /// lono.sound_start(track_a).unwrap();
+    /// assert!(lono.sound_crossfade(track_a, track_b, Duration::from_millis(2500)).is_ok());
+    /// ```
     pub fn sound_crossfade(
         &mut self,
         current_sound: SoundIndex,
@@ -204,7 +779,38 @@ impl Lono {
             )
         })
     }
-    /// Schedule a sound to start in the future
+    /// Schedules a stopped sound to begin playing after `time_until_start`.
+    ///
+    /// If automatic reset is enabled (the default), any stale stop/fade state is reset before
+    /// scheduling.
+    ///
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] of a stopped sound.
+    /// * `time_until_start` - Delay from the current engine time until playback begins.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier, the sound is already
+    /// playing, `time_until_start` exceeds `u64::MAX` milliseconds, or `miniaudio` fails to reset
+    /// or start the sound.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use std::time::Duration;
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let sfx = lono
+    ///     .sound_create("./examples/data/QuayMotionClip.mp3", false, None)
+    ///     .unwrap();
+    /// assert!(lono.sound_start_in_future(sfx, Duration::from_secs(1)).is_ok());
+    /// ```
     pub fn sound_start_in_future(
         &mut self,
         sound: SoundIndex,
@@ -218,7 +824,35 @@ impl Lono {
             )
         })
     }
-    /// Schedule a sound to stop in the future
+    /// Schedules a currently playing sound to stop after `time_until_stop`.
+    ///
+    /// # Arguments
+    ///
+    /// * `sound` - The [`SoundIndex`] of a currently playing sound.
+    /// * `time_until_stop` - Delay from the current engine time until playback stops.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(())` on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `sound` is invalid or was removed earlier, the sound is not currently
+    /// playing, or `time_until_stop` exceeds `u64::MAX` milliseconds.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use std::time::Duration;
+    /// use lono::Lono;
+    ///
+    /// let mut lono = Lono::new().unwrap();
+    /// let track = lono
+    ///     .sound_create("./examples/data/cancan_by_xqhare.mp3", true, None)
+    ///     .unwrap();
+    /// lono.sound_start(track).unwrap();
+    /// assert!(lono.sound_stop_in_future(track, Duration::from_secs(3)).is_ok());
+    /// ```
     pub fn sound_stop_in_future(
         &mut self,
         sound: SoundIndex,

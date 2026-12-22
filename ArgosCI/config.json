@@ -9,6 +9,6 @@
   "format": {},
   "update": {},
   "license": {},
-  "requires": ["nemesis"]
+  "requires": ["nemesis", "athena"]
 }
 

@@ -7,7 +7,14 @@ You can learn more about that [here](https://blog.xqhare.net/posts/why_solve_pro
 
 ## Features
 
-- _**No dependencies**_: All code is written by me or part of std.
+- _**No dependencies**_: All code is written by me or part of std (plus `cc` as a build-time dependency for compiling the C backend).
+- **Audio formats**: Built-in support for `.wav`, `.mp3`, and `.flac` via `miniaudio`.
+- **Playback device selection**: Use the system default device via `Lono::new()`, or enumerate and choose any playback device via `Lono::new_custom()` (`LonoBuilder`).
+- **3-tier volume control**: Independent master, group (e.g., music, SFX), and per-sound volume control.
+- **Decoded & streamed audio**: Pre-decode short SFX into RAM for cheap overlapping copies (`Lono::sound_copy`), or stream long tracks directly from disk.
+- **Fades, crossfades & scheduling**: Built-in fade-in, fade-out, crossfade, and future start/stop scheduling using `std::time::Duration`, with automatic sound reset on replay.
+
+> **Thread safety:** `Lono` is `!Send` and `!Sync` — keep it on a single thread.
 
 ## Roadmap
 
@@ -32,13 +39,33 @@ Add the following to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-Lono = { git = "https://github.com/xqhare/lono" }
+lono = { git = "https://github.com/xqhare/lono" }
 ```
 
 ### Example
 
-```rust
+```rust,no_run
+use std::time::Duration;
+use lono::Lono;
 
+let mut lono = Lono::new().unwrap();
+let sfx = lono.group_create().unwrap();
+let clip = lono
+    .sound_create("./examples/data/QuayMotionClip.mp3", false, Some(sfx))
+    .unwrap();
+
+assert!(lono.set_master_volume(0.8).is_ok());
+assert!(lono.set_group_volume(sfx, 0.5).is_ok());
+assert!(lono.sound_fade_in(clip, 0.0, 1.0, Duration::from_millis(250)).is_ok());
+assert!(lono.sound_start(clip).is_ok());
+```
+
+### Testing & Examples
+
+Because `Lono` opens a real OS audio playback device, rustdoc examples are marked `no_run` so they are compile-checked without failing in headless CI environments. For a full end-to-end audio test covering groups, streaming, overlapping copies, volume tiers, and crossfading, run [`examples/lono.rs`](examples/lono.rs):
+
+```bash
+cargo run --example lono
 ```
 
 ## Backend
