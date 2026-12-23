@@ -102,6 +102,8 @@ For this I have written a small C library `LonoC`: [Readme](lonoc/README.md).
 Because of this, `Lono` also pulls in the [`cc`](https://crates.io/crates/cc) crate for building.
 `cc` is maintained by the rust-lang team, and is thus part of the standard library. Fight me.
 
+Tested with `gcc`. At least builds using `musl` as well.
+
 ## License
 
 Lono is distributed under the [MIT](https://github.com/xqhare/lono/blob/master/LICENSE) license.
